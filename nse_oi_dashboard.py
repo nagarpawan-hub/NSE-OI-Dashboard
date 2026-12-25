@@ -679,6 +679,9 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     merged["Net_Chg_Pct"] = (merged["Net_Chg_Pts"] / merged["Prev_Close"]) * 100.0
     merged["VIX_Exp_Pts"] = merged["Prev_Close"] * (merged["Prev_VIX"] / 100.0) / 15.87
     merged["Range_vs_VIX"] = merged["Day_Range_Pts"] / merged["VIX_Exp_Pts"].replace(0, 1)
+    merged["Range_Status"] = merged["Range_vs_VIX"].apply(
+        lambda x: "Expanded (> VIX)" if x >= 1.0 else "Within VIX"
+    )
 
     def _candle_behavior(r) -> str:
         rng = max(1.0, r["Day_Range_Pts"])
@@ -719,7 +722,6 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     merged["Candle_Behavior"] = merged.apply(_candle_behavior, axis=1)
     merged["Follow_Verdict"] = merged.apply(_follow_verdict, axis=1)
 
-    # Build Participant Correlation Table vs Next-Day Nifty Move
     corr_rows = []
     for label, prefix, is_ret in [
         ("FII", "FII", False),
@@ -761,6 +763,26 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
         "ret_corr": df_corr.loc[df_corr["Participant"] == "RETAIL (Clients)", "Fut 1D ROC Corr (r)"].iloc[0],
     }
     return merged.sort_values("Date", ascending=False).reset_index(drop=True), stats, df_corr
+
+
+def export_study_to_excel(df_daily_table: pd.DataFrame, df_corr: pd.DataFrame, df_all: pd.DataFrame) -> bytes:
+    """Builds a clean, auto-sized Excel (.xlsx) workbook with 3 sheets for download."""
+    output = io.BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df_daily_table.to_excel(writer, sheet_name="Daily_OI_vs_Candle", index=False)
+        if not df_corr.empty:
+            df_corr.to_excel(writer, sheet_name="Correlation_Matrix", index=False)
+        df_raw_export = df_all.sort_values(["Date", "Participant"], ascending=[False, True]).copy()
+        df_raw_export["Date"] = df_raw_export["Date"].dt.strftime("%d-%b-%Y")
+        df_raw_export.to_excel(writer, sheet_name="Raw_OI_Data", index=False)
+
+        for sheet_name in writer.sheets:
+            ws = writer.sheets[sheet_name]
+            ws.freeze_panes = "A2"
+            for col in ws.columns:
+                max_len = max((len(str(cell.value)) for cell in col if cell.value is not None), default=10)
+                ws.column_dimensions[col[0].column_letter].width = min(max_len + 4, 34)
+    return output.getvalue()
 
 
 def build_next_day_verdict(df_day: pd.DataFrame) -> tuple[str, str, str]:
@@ -966,7 +988,7 @@ def style_sentiment(val: str) -> str:
     if not isinstance(val, str):
         return ""
     v = val.lower()
-    if "bullish" in v or "✅" in v or "positive" in v:
+    if "bullish" in v or "✅" in v or "positive" in v or "expanded" in v:
         return "background-color: #dcfce7; color: #166534; font-weight: 600;"
     if "bearish" in v or "cautious" in v or "risk-off" in v or "⚠️" in v or "trap" in v or "inverse" in v or "contrarian" in v:
         return "background-color: #fee2e2; color: #991b1b; font-weight: 600;"
@@ -994,8 +1016,8 @@ def make_trend_chart(df_plot: pd.DataFrame, y_col: str, title: str) -> go.Figure
     fig.add_hline(y=0, line_width=1, line_dash="dash", line_color="gray")
     fig.update_layout(
         template="plotly_white", height=340,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-        margin=dict(l=20, r=20, t=50, b=20), hovermode="x unified",
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
+        margin=dict(l=20, r=20, t=45, b=65), hovermode="x unified",
     )
     return fig
 
@@ -1012,38 +1034,65 @@ def make_tug_of_war_chart(df_day: pd.DataFrame) -> go.Figure:
     fig.add_trace(go.Bar(name="Institutions (FII + Pro + DII)", y=categories, x=inst_vals, orientation="h", marker_color="#EF4444", text=[f"{v:+,.0f}" for v in inst_vals], textposition="auto"))
     fig.add_vline(x=0, line_width=1.5, line_color="#64748b")
     fig.update_layout(
-        title="Retail vs. Institutional Zero-Sum Tug-of-War (Net Contracts)",
-        barmode="group", template="plotly_white", height=290,
-        margin=dict(l=20, r=20, t=50, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        title="Retail vs. Institutional Zero-Sum Tug-of-War",
+        barmode="group", template="plotly_white", height=300,
+        margin=dict(l=20, r=20, t=45, b=60),
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
     )
     return fig
 
 
 def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
-    plot_df = df_study.sort_values("Date").copy()
+    """Clean, mobile-friendly chart with non-overlapping title & bottom legend."""
+    plot_df = df_study.sort_values("Date").tail(30).copy()
     plot_df["Date_Str"] = plot_df["Date"].dt.strftime("%d %b")
+
+    followed_y = [r["Day_Range_Pts"] if r["Follow_Verdict"].startswith("✅") else None for _, r in plot_df.iterrows()]
+    trap_y = [r["Day_Range_Pts"] if r["Follow_Verdict"].startswith("⚠️") else None for _, r in plot_df.iterrows()]
+    neutral_y = [r["Day_Range_Pts"] if not (r["Follow_Verdict"].startswith("✅") or r["Follow_Verdict"].startswith("⚠️")) else None for _, r in plot_df.iterrows()]
+
     fig = go.Figure()
     fig.add_trace(go.Bar(
-        name="Actual Nifty Day Range (Pts)",
+        name="Followed Big Players",
         x=plot_df["Date_Str"],
-        y=plot_df["Day_Range_Pts"],
-        marker_color=["#10b981" if v.startswith("✅") else ("#ef4444" if v.startswith("⚠️") else "#94a3b8") for v in plot_df["Follow_Verdict"]],
-        text=[f"{v:.0f}" for v in plot_df["Day_Range_Pts"]],
+        y=followed_y,
+        marker_color="#10b981",
+        text=[f"{v:.0f}" if v is not None else "" for v in followed_y],
+        textposition="outside",
+    ))
+    fig.add_trace(go.Bar(
+        name="Trap / Reversal",
+        x=plot_df["Date_Str"],
+        y=trap_y,
+        marker_color="#ef4444",
+        text=[f"{v:.0f}" if v is not None else "" for v in trap_y],
+        textposition="outside",
+    ))
+    fig.add_trace(go.Bar(
+        name="Flat / Breakout",
+        x=plot_df["Date_Str"],
+        y=neutral_y,
+        marker_color="#94a3b8",
+        text=[f"{v:.0f}" if v is not None else "" for v in neutral_y],
         textposition="outside",
     ))
     fig.add_trace(go.Scatter(
-        name="India VIX Expected Range (Pts)",
+        name="India VIX Expected Range",
         x=plot_df["Date_Str"],
         y=plot_df["VIX_Exp_Pts"],
         mode="lines+markers",
         line=dict(color="#0f172a", width=2.5, dash="dot"),
+        marker=dict(size=6),
     ))
     fig.update_layout(
-        title="Nifty Actual Day Candle Range vs. India VIX Expected Range (Green = Followed Big Players, Red = Trap/Reversal)",
-        template="plotly_white", height=340,
-        margin=dict(l=20, r=20, t=55, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        title=dict(text="Nifty Day Candle Range vs. India VIX Expected Range", x=0.0, font=dict(size=15)),
+        barmode="overlay",
+        template="plotly_white",
+        height=390,
+        yaxis_title="Points (High - Low)",
+        xaxis=dict(tickangle=-45),
+        margin=dict(l=20, r=20, t=50, b=95),
+        legend=dict(orientation="h", yanchor="top", y=-0.26, xanchor="center", x=0.5),
         hovermode="x unified",
     )
     return fig
@@ -1062,15 +1111,15 @@ def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.F
         y="Correlation (r)",
         color="Metric",
         barmode="group",
-        title=f"FII, Prop & Retail Correlation (r) with Next-Day Nifty 50 Move — {window_label}",
+        title=f"Participant Correlation (r) with Next-Day Nifty — {window_label}",
         color_discrete_sequence=["#0ea5e9", "#6366f1", "#f59e0b"],
         text_auto=".2f",
     )
     fig.add_hline(y=0, line_width=1.5, line_color="#334155")
     fig.update_layout(
-        template="plotly_white", height=340, yaxis=dict(range=[-1.05, 1.05]),
-        margin=dict(l=20, r=20, t=55, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        template="plotly_white", height=360, yaxis=dict(range=[-1.05, 1.05]),
+        margin=dict(l=20, r=20, t=50, b=80),
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
     )
     return fig
 
@@ -1103,7 +1152,6 @@ with st.sidebar:
         uploaded = st.file_uploader("Upload Workbook (.xlsm/.xlsx) or NSE CSV", type=["xlsm", "xlsx", "csv"])
         raw_df = load_from_excel_or_csv(uploaded) if uploaded else build_builtin_fallback_df(target_sessions)
 
-# Live market quotes + Historical Nifty & VIX OHLC
 live_markets = fetch_all_live_markets()
 mkt_lookup = {m["Name"]: m for m in live_markets}
 vix_live, _ = fetch_yahoo_quote("^INDIAVIX")
@@ -1131,7 +1179,6 @@ with st.sidebar:
 df_today = df_all[df_all["Date"] == selected_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 df_comp = df_all[df_all["Date"] == compare_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 
-# Build 3M / 1M OI vs Next-Day Candle, VIX & Participant Correlation Study
 df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df, vix_hist_df)
 
 
@@ -1225,10 +1272,10 @@ with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News
 
 
 # -----------------------------------------------------------------------------
-# SECTION 2: 3M / 1M CORRELATION (FII, PROP, RETAIL vs NIFTY) & DAILY CANDLE SUMMARY
+# SECTION 2: 3M / 1M CORRELATION, EASY MASTER TABLE & EXCEL EXPORT
 # -----------------------------------------------------------------------------
 st.markdown(
-    f'<div class="section-header">2. FII, Prop & Retail Correlation with Nifty Movement & Daily Candle Summary ({oi_window_choice})</div>',
+    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty Range Master Table ({oi_window_choice})</div>',
     unsafe_allow_html=True,
 )
 
@@ -1254,47 +1301,57 @@ if not df_study.empty and study_stats:
         hide_index=True,
     )
 
-    st.markdown(
-        f"""
-        <div class="bias-banner bias-neutral" style="margin-top:0.4rem; margin-bottom:0.8rem;">
-            <div style="font-size:0.92rem; line-height:1.5;">
-                <b>📌 {oi_window_choice} Correlation & Trend Summary ({study_stats['total_days']} Sessions):</b>
-                FII Futures 1D ROC shows a <b>{study_stats['fii_corr']:+.2f}</b> correlation with next-day Nifty moves,
-                Prop shows <b>{study_stats['pro_corr']:+.2f}</b>, and Retail (Clients) shows <b>{study_stats['ret_corr']:+.2f}</b>
-                (negative = contrarian indicator). Nifty followed prior-day <b>FII + Prop</b> positioning in
-                <b>{study_stats['win_rate']}%</b> of sessions, with actual day range averaging <b>{study_stats['avg_range']:,.1f} pts</b>
-                vs. India VIX implied range of <b>±{study_stats['avg_vix_exp']:,.1f} pts</b>.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
     display_study = df_study[[
-        "Date", "Prev_Close", "Prev_VIX", "VIX_Exp_Pts",
-        "FII_Fut_ROC", "Pro_Fut_ROC", "Client_Fut_ROC", "BigPlayer_Bias",
-        "Open", "High", "Low", "Close", "Net_Chg_Pts",
-        "Day_Range_Pts", "Range_vs_VIX", "Candle_Behavior", "Follow_Verdict",
+        "Date", "Prev_Close", "Prev_VIX", "VIX_Exp_Pts", "Day_Range_Pts", "Range_Status",
+        "BigPlayer_Bias", "FII_Fut_ROC", "Pro_Fut_ROC", "Client_Fut_ROC",
+        "Close", "Net_Chg_Pts", "Candle_Behavior", "Follow_Verdict",
     ]].copy()
     display_study["Date"] = display_study["Date"].dt.strftime("%d %b %Y")
     display_study = display_study.rename(columns={
-        "Prev_Close": "Prev Close", "Prev_VIX": "India VIX", "VIX_Exp_Pts": "VIX Exp (±Pts)",
-        "FII_Fut_ROC": "FII Fut ROC", "Pro_Fut_ROC": "Prop Fut ROC", "Client_Fut_ROC": "Retail Fut ROC",
-        "BigPlayer_Bias": "Big Player Bias", "Net_Chg_Pts": "Nifty Chg (Pts)",
-        "Day_Range_Pts": "Day Range (Pts)", "Range_vs_VIX": "Range/VIX",
-        "Candle_Behavior": "Next-Day Candle Behavior", "Follow_Verdict": "Followed Big Players?",
+        "Prev_Close": "Prev Close",
+        "Prev_VIX": "India VIX",
+        "VIX_Exp_Pts": "VIX Range (±Pts)",
+        "Day_Range_Pts": "Actual Range (Pts)",
+        "Range_Status": "Range Status",
+        "BigPlayer_Bias": "Big Player Bias",
+        "FII_Fut_ROC": "FII Fut ROC",
+        "Pro_Fut_ROC": "Prop Fut ROC",
+        "Client_Fut_ROC": "Retail Fut ROC",
+        "Close": "Nifty Close",
+        "Net_Chg_Pts": "Nifty Chg (Pts)",
+        "Candle_Behavior": "Candle Type",
+        "Follow_Verdict": "Result",
     })
+
+    # Prominent One-Click Excel Export Button right above the Master Table
+    excel_bytes = export_study_to_excel(display_study, df_corr, df_all)
+    hdr_l, hdr_r = st.columns([2.2, 1])
+    with hdr_l:
+        st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty Range vs. India VIX & Big Player OI**")
+    with hdr_r:
+        st.download_button(
+            "📥 Export Master Table to Excel (.xlsx)",
+            data=excel_bytes,
+            file_name=f"PASR_Nifty_OI_VIX_Study_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
 
     st.dataframe(
         display_study.style
         .format({
-            "Prev Close": "{:,.1f}", "India VIX": "{:.2f}", "VIX Exp (±Pts)": "{:,.0f}",
-            "FII Fut ROC": "{:+,.0f}", "Prop Fut ROC": "{:+,.0f}", "Retail Fut ROC": "{:+,.0f}",
-            "Open": "{:,.1f}", "High": "{:,.1f}", "Low": "{:,.1f}", "Close": "{:,.1f}",
-            "Nifty Chg (Pts)": "{:+,.1f}", "Day Range (Pts)": "{:,.1f}", "Range/VIX": "{:.2f}x",
+            "Prev Close": "{:,.1f}",
+            "India VIX": "{:.2f}",
+            "VIX Range (±Pts)": "{:,.0f}",
+            "Actual Range (Pts)": "{:,.0f}",
+            "FII Fut ROC": "{:+,.0f}",
+            "Prop Fut ROC": "{:+,.0f}",
+            "Retail Fut ROC": "{:+,.0f}",
+            "Nifty Close": "{:,.1f}",
+            "Nifty Chg (Pts)": "{:+,.1f}",
         })
         .map(style_pos_neg, subset=["FII Fut ROC", "Prop Fut ROC", "Retail Fut ROC", "Nifty Chg (Pts)"])
-        .map(style_sentiment, subset=["Big Player Bias", "Next-Day Candle Behavior", "Followed Big Players?"]),
+        .map(style_sentiment, subset=["Range Status", "Big Player Bias", "Candle Type", "Result"]),
         use_container_width=True,
         hide_index=True,
     )
@@ -1579,6 +1636,11 @@ if not df_corr.empty:
     st.plotly_chart(make_correlation_bar_chart(df_corr, oi_window_choice), use_container_width=True)
 
 if not df_study.empty:
+    st.caption(
+        "🟢 **Green Bar** = Nifty followed FII + Prop direction  |  "
+        "🔴 **Red Bar** = Trap / Reversal against Big Players  |  "
+        "⚫ **Dotted Line** = India VIX Expected Daily Range (bars above the line = high-momentum trend/expansion days)."
+    )
     st.plotly_chart(make_vix_range_backtest_chart(df_study), use_container_width=True)
 
 st.plotly_chart(make_tug_of_war_chart(df_today), use_container_width=True)
