@@ -54,32 +54,23 @@ st.markdown(
             background-color: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
             height: 100%; color: #111827; margin-bottom: 0.6rem;
         }
-        /* Responsive Square-Box Grid: Always at least 2 boxes per row on mobile */
+        /* Strict 2-Column Square-Box Grid: Always 2 paired boxes per row */
         .mkt-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 10px;
-            margin-bottom: 0.85rem;
-        }
-        @media (min-width: 768px) {
-            .mkt-grid {
-                grid-template-columns: repeat(4, minmax(0, 1fr));
-            }
-        }
-        @media (min-width: 1100px) {
-            .mkt-grid {
-                grid-template-columns: repeat(5, minmax(0, 1fr));
-            }
+            max-width: 680px;
+            margin-bottom: 1rem;
         }
         .mkt-card {
-            border-radius: 10px;
-            padding: 0.7rem 0.75rem;
+            border-radius: 12px;
+            padding: 0.75rem 0.8rem;
             border: 1px solid #cbd5e1;
             background-color: #f8fafc;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
             color: #0f172a;
             aspect-ratio: 1 / 1;
-            min-height: 158px;
+            min-height: 155px;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -170,6 +161,7 @@ MARKET_UNIVERSE = [
     {"Group": "Indian Indices", "Name": "Bank Nifty", "Symbol": "^NSEBANK", "Unit": "pts", "Fallback": 58420.15, "FallbackPct": 0.51},
     {"Group": "Indian Indices", "Name": "Midcap Nifty", "Symbol": "NIFTY_MID_SELECT.NS", "Unit": "pts", "Fallback": 13415.80, "FallbackPct": 0.64},
     {"Group": "Indian Indices", "Name": "Fin Nifty", "Symbol": "NIFTY_FIN_SERVICE.NS", "Unit": "pts", "Fallback": 27180.40, "FallbackPct": 0.47},
+    {"Group": "Indian Indices", "Name": "India VIX", "Symbol": "^INDIAVIX", "Unit": "%", "Fallback": 12.66, "FallbackPct": -3.19},
     {"Group": "Core Macro & Crypto", "Name": "Crude Oil (Brent)", "Symbol": "BZ=F", "Unit": "$/bbl", "Fallback": 88.35, "FallbackPct": -2.03},
     {"Group": "Core Macro & Crypto", "Name": "Gold Spot", "Symbol": "GC=F", "Unit": "$/oz", "Fallback": 3667.52, "FallbackPct": -2.09},
     {"Group": "Core Macro & Crypto", "Name": "Silver Spot", "Symbol": "SI=F", "Unit": "$/oz", "Fallback": 42.81, "FallbackPct": -0.70},
@@ -510,6 +502,13 @@ def derive_channel_sentiments(name: str, pct: float) -> dict:
             news, tv = "Soft crude = Bullish India", "OMC & Aviation tailwind"
         else:
             news, tv = "Rising crude = Margin drag", "Watch OMC weakness"
+    elif "VIX" in name:
+        if pct < 0:
+            overall, badge = "Calm / Bullish", "badge-bull"
+            retail, news, tv, yt = "Option selling active", "Low fear = steady dips", "CNBC: Buy-on-dips", "Tight VIX range"
+        else:
+            overall, badge = "Fear / Volatile", "badge-bear"
+            retail, news, tv, yt = "Hedge buying rising", "Spiking volatility", "ET Now: Caution", "Wide swings ahead"
 
     return {"Overall": overall, "Badge": badge, "Retail": retail, "News/Web": news, "Newspaper": paper, "News Channel": tv, "YouTube": yt}
 
@@ -1319,40 +1318,39 @@ st.markdown(
 )
 
 def render_market_grid(items: list[dict]):
-    """Renders square cards in a CSS Grid (always 2 per row on mobile, 4-5 on desktop)."""
+    """Renders strict 2-column paired square boxes (flush-left HTML so Markdown never breaks it)."""
     cards_html = []
     for m in items:
         sent = derive_channel_sentiments(m["Name"], m["Pct"])
         pct_cls = "badge-bull" if m["Pct"] >= 0 else "badge-bear"
         live_tag = "LIVE" if m["Live"] else "REF"
         price_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
-        cards_html.append(
-            f"""
-            <div class="mkt-card">
-                <div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:4px;">
-                        <span style="font-weight:700; font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{m['Name']}</span>
-                        <span class="badge badge-cyan">{live_tag}</span>
-                    </div>
-                    <div style="font-size:1.05rem; font-weight:800; margin:2px 0;">
-                        {price_str} <span style="font-size:0.7rem; color:#64748b;">{m['Unit']}</span>
-                    </div>
-                    <div style="margin-bottom:4px;">
-                        <span class="badge {pct_cls}">{m['Pct']:+.2f}%</span>
-                        <span class="badge {sent['Badge']}" style="margin-left:3px;">{sent['Overall']}</span>
-                    </div>
-                </div>
-                <div style="font-size:0.7rem; color:#334155; line-height:1.3; border-top:1px solid #e2e8f0; padding-top:4px;">
-                    <b>Ret:</b> {sent['Retail']}<br>
-                    <b>TV:</b> {sent['News Channel']}<br>
-                    <b>YT:</b> {sent['YouTube']}
-                </div>
-            </div>
-            """
+        card = (
+            f'<div class="mkt-card">'
+            f'<div>'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px;">'
+            f'<span style="font-weight:800;font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{m["Name"]}</span>'
+            f'<span class="badge badge-cyan">{live_tag}</span>'
+            f'</div>'
+            f'<div style="font-size:1.12rem;font-weight:800;margin:3px 0;">'
+            f'{price_str} <span style="font-size:0.72rem;color:#64748b;">{m["Unit"]}</span>'
+            f'</div>'
+            f'<div style="margin-bottom:4px;">'
+            f'<span class="badge {pct_cls}">{m["Pct"]:+.2f}%</span> '
+            f'<span class="badge {sent["Badge"]}">{sent["Overall"]}</span>'
+            f'</div>'
+            f'</div>'
+            f'<div style="font-size:0.72rem;color:#334155;line-height:1.35;border-top:1px solid #e2e8f0;padding-top:5px;">'
+            f'<b>Ret:</b> {sent["Retail"]}<br>'
+            f'<b>TV:</b> {sent["News Channel"]}<br>'
+            f'<b>YT:</b> {sent["YouTube"]}'
+            f'</div>'
+            f'</div>'
         )
+        cards_html.append(card)
     st.markdown(f'<div class="mkt-grid">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 
-st.markdown("**Indian Indices (Nifty, Sensex, Bank Nifty, Midcap Nifty, Fin Nifty)**")
+st.markdown("**Indian Indices (Nifty 50 • Sensex | Bank Nifty • Midcap Nifty | Fin Nifty • India VIX)**")
 render_market_grid([m for m in live_markets if m["Group"] == "Indian Indices"])
 
 st.markdown("**Core Commodities & Crypto (Crude Oil, Gold, Silver, Bitcoin)**")
