@@ -677,7 +677,9 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     merged["Day_Range_Pct"] = (merged["Day_Range_Pts"] / merged["Prev_Close"]) * 100.0
     merged["Net_Chg_Pts"] = merged["Close"] - merged["Prev_Close"]
     merged["Net_Chg_Pct"] = (merged["Net_Chg_Pts"] / merged["Prev_Close"]) * 100.0
-    merged["VIX_Exp_Pts"] = merged["Prev_Close"] * (merged["Prev_VIX"] / 100.0) / 15.87
+    merged["VIX_Exp_Pts"] = merged["Prev_Close"] * (merged["Prev_VIX"] / 100.0) / math.sqrt(252)
+    merged["VIX_Lower"] = merged["Prev_Close"] - merged["VIX_Exp_Pts"]
+    merged["VIX_Upper"] = merged["Prev_Close"] + merged["VIX_Exp_Pts"]
     merged["Range_vs_VIX"] = merged["Day_Range_Pts"] / merged["VIX_Exp_Pts"].replace(0, 1)
     merged["Range_Status"] = merged["Range_vs_VIX"].apply(
         lambda x: "Expanded (> VIX)" if x >= 1.0 else "Within VIX"
@@ -765,10 +767,66 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     return merged.sort_values("Date", ascending=False).reset_index(drop=True), stats, df_corr
 
 
-def export_study_to_excel(df_daily_table: pd.DataFrame, df_corr: pd.DataFrame, df_all: pd.DataFrame) -> bytes:
-    """Builds a clean, auto-sized Excel (.xlsx) workbook with 3 sheets for download."""
+def build_vix_expected_range_tables(spot: float, vix: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Calculates Nifty 50 Expected Range by Timeframe and Intraday Volatility SD Bands from India VIX."""
+    tf_rows = []
+    for name, formula_lbl, divisor in [
+        ("Daily (Trading Days)", "VIX / √252", math.sqrt(252)),
+        ("Daily (Calendar Days)", "VIX / √365", math.sqrt(365)),
+        ("Weekly (1 Week)", "VIX / √52", math.sqrt(52)),
+        ("Monthly (30 Days)", "VIX / √12", math.sqrt(12)),
+    ]:
+        pct = vix / divisor
+        pts = spot * (pct / 100.0)
+        tf_rows.append({
+            "Timeframe": name,
+            "Formula": formula_lbl,
+            "Expected Move (%)": round(pct, 2),
+            "Expected Pts (±)": round(pts, 1),
+            "Lower Range (Support)": round(spot - pts, 2),
+            "Upper Range (Resistance)": round(spot + pts, 2),
+        })
+    df_tf = pd.DataFrame(tf_rows)
+
+    daily_pts = spot * (vix / math.sqrt(252)) / 100.0
+    sd_rows = []
+    for mult, interp in [
+        (0.5, "Mid-zone / intraday chop boundary"),
+        (1.0, "Standard daily VIX range (~68% stay inside)"),
+        (1.5, "Range expansion / trend-day breakout"),
+        (2.0, "Extreme move (~95% statistical cap)"),
+    ]:
+        m_pts = daily_pts * mult
+        sd_rows.append({
+            "Volatility Band": f"±{mult:.1f} SD",
+            "Points from Close (±)": round(m_pts, 1),
+            "Downside Level (Support / PE)": round(spot - m_pts, 2),
+            "Upside Level (Resistance / CE)": round(spot + m_pts, 2),
+            "Trading Interpretation": interp,
+        })
+    df_sd = pd.DataFrame(sd_rows)
+    return df_tf, df_sd
+
+
+def export_study_to_excel(
+    df_daily_table: pd.DataFrame,
+    df_corr: pd.DataFrame,
+    df_all: pd.DataFrame,
+    df_vix_tf: pd.DataFrame = None,
+    df_vix_sd: pd.DataFrame = None,
+) -> bytes:
+    """Builds a clean, auto-sized Excel (.xlsx) workbook with 4 sheets for download."""
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        if df_vix_tf is not None and not df_vix_tf.empty:
+            df_vix_tf.to_excel(writer, sheet_name="VIX_Expected_Range", index=False, startrow=0)
+            if df_vix_sd is not None and not df_vix_sd.empty:
+                df_vix_sd.to_excel(
+                    writer,
+                    sheet_name="VIX_Expected_Range",
+                    index=False,
+                    startrow=len(df_vix_tf) + 3,
+                )
         df_daily_table.to_excel(writer, sheet_name="Daily_OI_vs_Candle", index=False)
         if not df_corr.empty:
             df_corr.to_excel(writer, sheet_name="Correlation_Matrix", index=False)
@@ -781,7 +839,7 @@ def export_study_to_excel(df_daily_table: pd.DataFrame, df_corr: pd.DataFrame, d
             ws.freeze_panes = "A2"
             for col in ws.columns:
                 max_len = max((len(str(cell.value)) for cell in col if cell.value is not None), default=10)
-                ws.column_dimensions[col[0].column_letter].width = min(max_len + 4, 34)
+                ws.column_dimensions[col[0].column_letter].width = min(max_len + 4, 38)
     return output.getvalue()
 
 
@@ -1301,9 +1359,37 @@ if not df_study.empty and study_stats:
         hide_index=True,
     )
 
+    # VIX Expected Nifty 50 Range Tables (Timeframe + Intraday SD Bands)
+    df_vix_tf, df_vix_sd = build_vix_expected_range_tables(nifty_close_val, india_vix_val)
+    st.markdown(f"**🎯 Nifty 50 Expected Range as per India VIX ({india_vix_val:.2f}) — Base Nifty: {nifty_close_val:,.2f}**")
+    vt1, vt2 = st.columns(2)
+    with vt1:
+        st.caption("**By Timeframe (1 SD / ~68% Probability)**")
+        st.dataframe(
+            df_vix_tf.style.format({
+                "Expected Move (%)": "±{:.2f}%",
+                "Expected Pts (±)": "±{:,.1f}",
+                "Lower Range (Support)": "{:,.2f}",
+                "Upper Range (Resistance)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+    with vt2:
+        st.caption("**Intraday Volatility Bands (Trading-Day VIX / √252)**")
+        st.dataframe(
+            df_vix_sd.style.format({
+                "Points from Close (±)": "±{:,.1f}",
+                "Downside Level (Support / PE)": "{:,.2f}",
+                "Upside Level (Resistance / CE)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+
     display_study = df_study[[
         "Date", "Prev_Close", "Open", "High", "Low", "Close", "Net_Chg_Pts",
-        "Prev_VIX", "VIX_Exp_Pts", "Day_Range_Pts", "Range_Status",
+        "Prev_VIX", "VIX_Exp_Pts", "VIX_Lower", "VIX_Upper", "Day_Range_Pts", "Range_Status",
         "BigPlayer_Bias", "FII_Fut_ROC", "Pro_Fut_ROC", "Client_Fut_ROC",
         "Candle_Behavior", "Follow_Verdict",
     ]].copy()
@@ -1317,6 +1403,8 @@ if not df_study.empty and study_stats:
         "Net_Chg_Pts": "Nifty Chg (Pts)",
         "Prev_VIX": "India VIX",
         "VIX_Exp_Pts": "VIX Range (±Pts)",
+        "VIX_Lower": "VIX Lower (Support)",
+        "VIX_Upper": "VIX Upper (Resistance)",
         "Day_Range_Pts": "Actual Range (Pts)",
         "Range_Status": "Range Status",
         "BigPlayer_Bias": "Big Player Bias",
@@ -1327,16 +1415,16 @@ if not df_study.empty and study_stats:
         "Follow_Verdict": "Result",
     })
 
-    # Prominent One-Click Excel Export Button right above the Master Table
-    excel_bytes = export_study_to_excel(display_study, df_corr, df_all)
+    # Prominent One-Click Excel Export Button right above the Master Table (includes VIX_Expected_Range sheet)
+    excel_bytes = export_study_to_excel(display_study, df_corr, df_all, df_vix_tf, df_vix_sd)
     hdr_l, hdr_r = st.columns([2.2, 1])
     with hdr_l:
-        st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty OHLC & Range vs. India VIX & Big Player OI**")
+        st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty OHLC & VIX Expected Range vs. Big Player OI**")
     with hdr_r:
         st.download_button(
-            "📥 Export Master Table to Excel (.xlsx)",
+            "📥 Export Master + VIX Range (.xlsx)",
             data=excel_bytes,
-            file_name=f"PASR_Nifty_OHLC_OI_VIX_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
+            file_name=f"PASR_Nifty_VIX_Range_OI_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
         )
@@ -1352,6 +1440,8 @@ if not df_study.empty and study_stats:
             "Nifty Chg (Pts)": "{:+,.1f}",
             "India VIX": "{:.2f}",
             "VIX Range (±Pts)": "{:,.0f}",
+            "VIX Lower (Support)": "{:,.1f}",
+            "VIX Upper (Resistance)": "{:,.1f}",
             "Actual Range (Pts)": "{:,.0f}",
             "FII Fut ROC": "{:+,.0f}",
             "Prop Fut ROC": "{:+,.0f}",
