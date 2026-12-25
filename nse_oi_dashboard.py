@@ -43,19 +43,52 @@ st.markdown(
         .bias-bullish { background-color: #ecfdf5; border-color: #10b981; color: #065f46; }
         .bias-bearish { background-color: #fef2f2; border-color: #ef4444; color: #991b1b; }
         .bias-neutral { background-color: #fffbeb; border-color: #f59e0b; color: #92400e; }
+        .vix-strip {
+            margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+            background-color: rgba(255, 255, 255, 0.75);
+            border: 1px solid rgba(15, 23, 42, 0.12);
+            font-size: 0.86rem; line-height: 1.45; color: #0f172a;
+        }
         .p-card {
             border-radius: 10px; padding: 0.9rem 1rem; border: 1px solid #e5e7eb;
             background-color: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
             height: 100%; color: #111827; margin-bottom: 0.6rem;
         }
+        /* Responsive Square-Box Grid: Always at least 2 boxes per row on mobile */
+        .mkt-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 0.85rem;
+        }
+        @media (min-width: 768px) {
+            .mkt-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+        }
+        @media (min-width: 1100px) {
+            .mkt-grid {
+                grid-template-columns: repeat(5, minmax(0, 1fr));
+            }
+        }
         .mkt-card {
-            border-radius: 10px; padding: 0.8rem 0.9rem; border: 1px solid #e2e8f0;
-            background-color: #f8fafc; box-shadow: 0 1px 2px rgba(0,0,0,0.04);
-            height: 100%; color: #0f172a; margin-bottom: 0.65rem;
+            border-radius: 10px;
+            padding: 0.7rem 0.75rem;
+            border: 1px solid #cbd5e1;
+            background-color: #f8fafc;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            color: #0f172a;
+            aspect-ratio: 1 / 1;
+            min-height: 158px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-sizing: border-box;
+            overflow: hidden;
         }
         .badge {
-            display: inline-block; padding: 2px 8px; border-radius: 999px;
-            font-size: 0.74rem; font-weight: 700; letter-spacing: 0.2px;
+            display: inline-block; padding: 2px 7px; border-radius: 999px;
+            font-size: 0.7rem; font-weight: 700; letter-spacing: 0.2px;
         }
         .badge-bull { background-color: #dcfce7; color: #166534; }
         .badge-bear { background-color: #fee2e2; color: #991b1b; }
@@ -132,7 +165,7 @@ def build_builtin_fallback_df(num_days: int = 66) -> pd.DataFrame:
 
 
 MARKET_UNIVERSE = [
-    {"Group": "Indian Indices", "Name": "Nifty 50", "Symbol": "^NSEI", "Unit": "pts", "Fallback": 25728.55, "FallbackPct": 0.42},
+    {"Group": "Indian Indices", "Name": "Nifty 50", "Symbol": "^NSEI", "Unit": "pts", "Fallback": 25280.40, "FallbackPct": 0.42},
     {"Group": "Indian Indices", "Name": "Sensex", "Symbol": "^BSESN", "Unit": "pts", "Fallback": 84512.30, "FallbackPct": 0.38},
     {"Group": "Indian Indices", "Name": "Bank Nifty", "Symbol": "^NSEBANK", "Unit": "pts", "Fallback": 58420.15, "FallbackPct": 0.51},
     {"Group": "Indian Indices", "Name": "Midcap Nifty", "Symbol": "NIFTY_MID_SELECT.NS", "Unit": "pts", "Fallback": 13415.80, "FallbackPct": 0.64},
@@ -336,7 +369,7 @@ def fetch_nse_oi_history(num_trading_days: int = 66, end_date: datetime = None) 
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def fetch_nse_option_chain_top_oi(symbol: str = "NIFTY", spot_fallback: float = 25728.55) -> dict:
+def fetch_nse_option_chain_top_oi(symbol: str = "NIFTY", spot_fallback: float = 25280.40) -> dict:
     session = _create_nse_session()
     url = f"https://www.nseindia.com/api/option-chain-indices?symbol={symbol}"
     try:
@@ -464,19 +497,19 @@ def load_from_excel_or_csv(uploaded_file) -> pd.DataFrame:
 def derive_channel_sentiments(name: str, pct: float) -> dict:
     if pct >= 0.45:
         overall, badge = "Bullish", "badge-bull"
-        retail, news, paper, tv, yt = "Chasing Calls / Buy Dips", "Positive momentum & inflows", "ET / Mint: Broad strength", "CNBC/ET Now: Buy on dips", "Breakout / trend long calls"
+        retail, news, paper, tv, yt = "Chasing Calls / Buy Dips", "Positive momentum", "ET/Mint: Broad strength", "CNBC/ET: Buy dips", "Breakout long calls"
     elif pct <= -0.45:
         overall, badge = "Bearish", "badge-bear"
-        retail, news, paper, tv, yt = "Selling Puts / Caught Long", "Profit booking & caution", "BS / Mint: Global headwinds", "Zee/ET Now: Sell on rise", "Breakdown / hedge warnings"
+        retail, news, paper, tv, yt = "Selling Puts / Long Trap", "Profit booking caution", "BS/Mint: Global drag", "Zee/ET: Sell on rise", "Breakdown warnings"
     else:
-        overall, badge = "Range / Mixed", "badge-neut"
-        retail, news, paper, tv, yt = "Two-way option writing", "Consolidation near levels", "ET: Wait for catalyst", "CNBC: Stock-specific focus", "Scalp range boundaries"
+        overall, badge = "Range", "badge-neut"
+        retail, news, paper, tv, yt = "Two-way option writing", "Consolidation zone", "ET: Wait for trigger", "CNBC: Stock-specific", "Scalp range edges"
 
     if "Crude" in name:
         if pct < 0:
-            news, tv = "Soft crude = Bullish India CAD", "OMC & Aviation tailwind"
+            news, tv = "Soft crude = Bullish India", "OMC & Aviation tailwind"
         else:
-            news, tv = "Rising crude = Margin pressure", "Watch OMC/Paint weakness"
+            news, tv = "Rising crude = Margin drag", "Watch OMC weakness"
 
     return {"Overall": overall, "Badge": badge, "Retail": retail, "News/Web": news, "Newspaper": paper, "News Channel": tv, "YouTube": yt}
 
@@ -591,10 +624,6 @@ def _corr_verdict(r_val: float, is_retail: bool = False) -> str:
 
 
 def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_vix: pd.DataFrame) -> tuple[pd.DataFrame, dict, pd.DataFrame]:
-    """
-    Aligns Prior-Day (T-1) FII, Prop, Retail & DII OI with Next-Day (T) Nifty 50
-    Daily Candle Range, Prev Close, India VIX, and computes 1M/3M Correlation Matrix.
-    """
     oi_dates = sorted(df_all["Date"].unique())[1:]
     oi_rows = []
     for dt in oi_dates:
@@ -641,7 +670,7 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     if df_nifty.empty or len(df_nifty) < 5:
         base_dates = sorted(df_all["Date"].unique())
         synth_rows = []
-        price = 25500.0
+        price = 25200.0
         for i, d in enumerate(base_dates):
             chg = 110.0 * math.sin(i * 0.45)
             o = price + chg * 0.25
@@ -661,12 +690,12 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     df_n["Prev_Date"] = df_n["Date"].shift(1)
 
     if df_vix.empty:
-        df_n["VIX_Close"] = 14.5
-        df_n["Prev_VIX"] = 14.5
+        df_n["VIX_Close"] = 12.66
+        df_n["Prev_VIX"] = 12.66
     else:
         v = df_vix[["Date", "Close"]].rename(columns={"Close": "VIX_Close"})
         df_n = df_n.merge(v, on="Date", how="left")
-        df_n["VIX_Close"] = df_n["VIX_Close"].ffill().bfill().fillna(14.5)
+        df_n["VIX_Close"] = df_n["VIX_Close"].ffill().bfill().fillna(12.66)
         df_n["Prev_VIX"] = df_n["VIX_Close"].shift(1).fillna(df_n["VIX_Close"])
 
     merged = df_n.merge(df_oi_sum, left_on="Prev_Date", right_on="OI_Date", how="inner")
@@ -843,7 +872,7 @@ def export_study_to_excel(
     return output.getvalue()
 
 
-def build_next_day_verdict(df_day: pd.DataFrame) -> tuple[str, str, str]:
+def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: float) -> tuple[str, str, str, str]:
     rows = df_day.set_index("Client Type")
     fii_score = sentiment_score(rows.loc["FII", "Fut_Conclusion"]) + sentiment_score(rows.loc["FII", "Opt_Conclusion"])
     pro_score = sentiment_score(rows.loc["Pro", "Fut_Conclusion"]) + sentiment_score(rows.loc["Pro", "Opt_Conclusion"])
@@ -862,7 +891,22 @@ def build_next_day_verdict(df_day: pd.DataFrame) -> tuple[str, str, str]:
         f"<b>Pros</b>: <i>{rows.loc['Pro', 'Fut_Conclusion']}</i> | "
         f"<b>Retail Clients</b>: <i>{rows.loc['Client', 'Fut_Conclusion']}</i> (contrarian indicator when opposite to FII/Pro)."
     )
-    return headline, css, detail
+
+    # Daily Nifty 50 Expected Range as per India VIX (VIX / √252)
+    daily_pct = india_vix / math.sqrt(252)
+    daily_pts = nifty_close * (daily_pct / 100.0)
+    sup_1sd = nifty_close - daily_pts
+    res_1sd = nifty_close + daily_pts
+    sup_half = nifty_close - (daily_pts * 0.5)
+    res_half = nifty_close + (daily_pts * 0.5)
+
+    vix_range_html = (
+        f"🎯 <b>Daily Nifty Range as per India VIX ({india_vix:.2f}):</b> "
+        f"<b>±{daily_pts:,.1f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
+        f"🟢 <b>Support:</b> {sup_1sd:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {res_1sd:,.2f} &nbsp;|&nbsp; "
+        f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sup_half:,.2f} – {res_half:,.2f}"
+    )
+    return headline, css, detail, vix_range_html
 
 
 def _fmt_k(val: float) -> str:
@@ -879,7 +923,7 @@ def build_institutional_strategies(df_day: pd.DataFrame, nifty_close: float, ind
     rows = df_day.set_index("Client Type")
     fii, pro, cli, dii = rows.loc["FII"], rows.loc["Pro"], rows.loc["Client"], rows.loc["DII"]
 
-    daily_move_pts = max(60.0, round((nifty_close * (india_vix / 100.0) / 15.87) / 5.0) * 5.0)
+    daily_move_pts = max(60.0, round((nifty_close * (india_vix / 100.0) / math.sqrt(252)) / 5.0) * 5.0)
     upper_trap_low = round((nifty_close + daily_move_pts * 0.35) / 5.0) * 5.0
     upper_trap_high = round((nifty_close + daily_move_pts * 0.50) / 5.0) * 5.0
     lower_trigger = round((nifty_close - daily_move_pts * 0.35) / 5.0) * 5.0
@@ -947,7 +991,7 @@ def build_short_term_daily_view(df_day: pd.DataFrame, nifty_close: float, india_
     rows = df_day.set_index("Client Type")
     fii, pro = rows.loc["FII"], rows.loc["Pro"]
 
-    daily_move_pts = max(60.0, round((nifty_close * (india_vix / 100.0) / 15.87) / 5.0) * 5.0)
+    daily_move_pts = max(60.0, round((nifty_close * (india_vix / 100.0) / math.sqrt(252)) / 5.0) * 5.0)
     scalp_up = round((nifty_close + daily_move_pts * 0.35) / 5.0) * 5.0
     scalp_dn = round((nifty_close - daily_move_pts * 0.35) / 5.0) * 5.0
     ext_up = round((nifty_close + daily_move_pts * 0.80) / 5.0) * 5.0
@@ -1213,7 +1257,7 @@ with st.sidebar:
 live_markets = fetch_all_live_markets()
 mkt_lookup = {m["Name"]: m for m in live_markets}
 vix_live, _ = fetch_yahoo_quote("^INDIAVIX")
-default_vix = round(vix_live, 2) if vix_live else 14.52
+default_vix = round(vix_live, 2) if vix_live else 12.66
 default_nifty = round(mkt_lookup["Nifty 50"]["Price"], 2)
 
 nifty_hist_df = fetch_yahoo_ohlc_history("^NSEI", range_str="6mo")
@@ -1241,7 +1285,7 @@ df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df
 
 
 # -----------------------------------------------------------------------------
-# 5. COMPACT BOLD HEADLINE & NEXT-DAY MARKET OUTLOOK BANNER
+# 5. COMPACT BOLD HEADLINE & NEXT-DAY BIAS BANNER (WITH DAILY VIX RANGE)
 # -----------------------------------------------------------------------------
 st.markdown(
     '<div class="main-headline">📊 PASR - NSE Participant-Wise OI, Global Macro & Sentiment Terminal</div>',
@@ -1253,12 +1297,13 @@ st.caption(
     f"USD/INR: **₹{mkt_lookup['USD / INR']['Price']:.2f}**"
 )
 
-headline, css_class, detail_html = build_next_day_verdict(df_today)
+headline, css_class, detail_html, vix_range_html = build_next_day_verdict(df_today, nifty_close_val, india_vix_val)
 st.markdown(
     f"""
     <div class="bias-banner {css_class}">
         <div style="font-size: 1.08rem; font-weight: 800; margin-bottom: 4px;">{headline}</div>
         <div style="font-size: 0.9rem; line-height: 1.45;">{detail_html}</div>
+        <div class="vix-strip">{vix_range_html}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -1266,55 +1311,55 @@ st.markdown(
 
 
 # -----------------------------------------------------------------------------
-# SECTION 1: LIVE INDICES, COMMODITIES, CRYPTO, FOREX & MULTI-CHANNEL SENTIMENT
+# SECTION 1: LIVE INDICES, COMMODITIES, CRYPTO, FOREX (2+ SQUARE BOXES PER WINDOW)
 # -----------------------------------------------------------------------------
 st.markdown(
     '<div class="section-header">1. Live Market Pulse & Multi-Channel Sentiment (Indices, Commodities, Crypto & Forex)</div>',
     unsafe_allow_html=True,
 )
 
-def render_market_grid(items: list[dict], cols_per_row: int = 5):
-    for start in range(0, len(items), cols_per_row):
-        row_items = items[start:start + cols_per_row]
-        cols = st.columns(len(row_items))
-        for idx, m in enumerate(row_items):
-            sent = derive_channel_sentiments(m["Name"], m["Pct"])
-            pct_cls = "badge-bull" if m["Pct"] >= 0 else "badge-bear"
-            live_tag = "LIVE" if m["Live"] else "REF"
-            price_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
-            with cols[idx]:
-                st.markdown(
-                    f"""
-                    <div class="mkt-card">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                            <span style="font-weight:700; font-size:0.88rem;">{m['Name']}</span>
-                            <span class="badge badge-cyan">{live_tag}</span>
-                        </div>
-                        <div style="font-size:1.1rem; font-weight:800; margin:2px 0;">
-                            {price_str} <span style="font-size:0.74rem; color:#64748b;">{m['Unit']}</span>
-                        </div>
-                        <div style="margin-bottom:6px;">
-                            <span class="badge {pct_cls}">{m['Pct']:+.2f}%</span>
-                            <span class="badge {sent['Badge']}" style="margin-left:4px;">{sent['Overall']}</span>
-                        </div>
-                        <div style="font-size:0.75rem; color:#334155; line-height:1.35; border-top:1px solid #e2e8f0; padding-top:4px;">
-                            <b>Retail:</b> {sent['Retail']}<br>
-                            <b>TV/News:</b> {sent['News Channel']}<br>
-                            <b>YouTube:</b> {sent['YouTube']}
-                        </div>
+def render_market_grid(items: list[dict]):
+    """Renders square cards in a CSS Grid (always 2 per row on mobile, 4-5 on desktop)."""
+    cards_html = []
+    for m in items:
+        sent = derive_channel_sentiments(m["Name"], m["Pct"])
+        pct_cls = "badge-bull" if m["Pct"] >= 0 else "badge-bear"
+        live_tag = "LIVE" if m["Live"] else "REF"
+        price_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
+        cards_html.append(
+            f"""
+            <div class="mkt-card">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:4px;">
+                        <span style="font-weight:700; font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{m['Name']}</span>
+                        <span class="badge badge-cyan">{live_tag}</span>
                     </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                    <div style="font-size:1.05rem; font-weight:800; margin:2px 0;">
+                        {price_str} <span style="font-size:0.7rem; color:#64748b;">{m['Unit']}</span>
+                    </div>
+                    <div style="margin-bottom:4px;">
+                        <span class="badge {pct_cls}">{m['Pct']:+.2f}%</span>
+                        <span class="badge {sent['Badge']}" style="margin-left:3px;">{sent['Overall']}</span>
+                    </div>
+                </div>
+                <div style="font-size:0.7rem; color:#334155; line-height:1.3; border-top:1px solid #e2e8f0; padding-top:4px;">
+                    <b>Ret:</b> {sent['Retail']}<br>
+                    <b>TV:</b> {sent['News Channel']}<br>
+                    <b>YT:</b> {sent['YouTube']}
+                </div>
+            </div>
+            """
+        )
+    st.markdown(f'<div class="mkt-grid">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 
 st.markdown("**Indian Indices (Nifty, Sensex, Bank Nifty, Midcap Nifty, Fin Nifty)**")
-render_market_grid([m for m in live_markets if m["Group"] == "Indian Indices"], cols_per_row=5)
+render_market_grid([m for m in live_markets if m["Group"] == "Indian Indices"])
 
 st.markdown("**Core Commodities & Crypto (Crude Oil, Gold, Silver, Bitcoin)**")
-render_market_grid([m for m in live_markets if m["Group"] == "Core Macro & Crypto"], cols_per_row=4)
+render_market_grid([m for m in live_markets if m["Group"] == "Core Macro & Crypto"])
 
 st.markdown("**Rest of Commodities & Forex (WTI, Natural Gas, Copper, USD/INR, DXY, EUR/USD)**")
-render_market_grid([m for m in live_markets if m["Group"] == "Commodities & Forex"], cols_per_row=3)
+render_market_grid([m for m in live_markets if m["Group"] == "Commodities & Forex"])
 
 with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News • Newspaper • TV Channel • YouTube)"):
     sent_rows = []
@@ -1415,7 +1460,6 @@ if not df_study.empty and study_stats:
         "Follow_Verdict": "Result",
     })
 
-    # Prominent One-Click Excel Export Button right above the Master Table (includes VIX_Expected_Range sheet)
     excel_bytes = export_study_to_excel(display_study, df_corr, df_all, df_vix_tf, df_vix_sd)
     hdr_l, hdr_r = st.columns([2.2, 1])
     with hdr_l:
