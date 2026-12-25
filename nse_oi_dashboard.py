@@ -1272,10 +1272,10 @@ with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News
 
 
 # -----------------------------------------------------------------------------
-# SECTION 2: 3M / 1M CORRELATION, EASY MASTER TABLE & EXCEL EXPORT
+# SECTION 2: 3M / 1M CORRELATION, EASY MASTER TABLE (WITH OHLC) & EXCEL EXPORT
 # -----------------------------------------------------------------------------
 st.markdown(
-    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty Range Master Table ({oi_window_choice})</div>',
+    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty OHLC & Range Master Table ({oi_window_choice})</div>',
     unsafe_allow_html=True,
 )
 
@@ -1302,13 +1302,19 @@ if not df_study.empty and study_stats:
     )
 
     display_study = df_study[[
-        "Date", "Prev_Close", "Prev_VIX", "VIX_Exp_Pts", "Day_Range_Pts", "Range_Status",
+        "Date", "Prev_Close", "Open", "High", "Low", "Close", "Net_Chg_Pts",
+        "Prev_VIX", "VIX_Exp_Pts", "Day_Range_Pts", "Range_Status",
         "BigPlayer_Bias", "FII_Fut_ROC", "Pro_Fut_ROC", "Client_Fut_ROC",
-        "Close", "Net_Chg_Pts", "Candle_Behavior", "Follow_Verdict",
+        "Candle_Behavior", "Follow_Verdict",
     ]].copy()
     display_study["Date"] = display_study["Date"].dt.strftime("%d %b %Y")
     display_study = display_study.rename(columns={
         "Prev_Close": "Prev Close",
+        "Open": "Nifty Open",
+        "High": "Nifty High",
+        "Low": "Nifty Low",
+        "Close": "Nifty Close",
+        "Net_Chg_Pts": "Nifty Chg (Pts)",
         "Prev_VIX": "India VIX",
         "VIX_Exp_Pts": "VIX Range (±Pts)",
         "Day_Range_Pts": "Actual Range (Pts)",
@@ -1317,8 +1323,6 @@ if not df_study.empty and study_stats:
         "FII_Fut_ROC": "FII Fut ROC",
         "Pro_Fut_ROC": "Prop Fut ROC",
         "Client_Fut_ROC": "Retail Fut ROC",
-        "Close": "Nifty Close",
-        "Net_Chg_Pts": "Nifty Chg (Pts)",
         "Candle_Behavior": "Candle Type",
         "Follow_Verdict": "Result",
     })
@@ -1327,12 +1331,12 @@ if not df_study.empty and study_stats:
     excel_bytes = export_study_to_excel(display_study, df_corr, df_all)
     hdr_l, hdr_r = st.columns([2.2, 1])
     with hdr_l:
-        st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty Range vs. India VIX & Big Player OI**")
+        st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty OHLC & Range vs. India VIX & Big Player OI**")
     with hdr_r:
         st.download_button(
             "📥 Export Master Table to Excel (.xlsx)",
             data=excel_bytes,
-            file_name=f"PASR_Nifty_OI_VIX_Study_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
+            file_name=f"PASR_Nifty_OHLC_OI_VIX_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
         )
@@ -1341,16 +1345,19 @@ if not df_study.empty and study_stats:
         display_study.style
         .format({
             "Prev Close": "{:,.1f}",
+            "Nifty Open": "{:,.1f}",
+            "Nifty High": "{:,.1f}",
+            "Nifty Low": "{:,.1f}",
+            "Nifty Close": "{:,.1f}",
+            "Nifty Chg (Pts)": "{:+,.1f}",
             "India VIX": "{:.2f}",
             "VIX Range (±Pts)": "{:,.0f}",
             "Actual Range (Pts)": "{:,.0f}",
             "FII Fut ROC": "{:+,.0f}",
             "Prop Fut ROC": "{:+,.0f}",
             "Retail Fut ROC": "{:+,.0f}",
-            "Nifty Close": "{:,.1f}",
-            "Nifty Chg (Pts)": "{:+,.1f}",
         })
-        .map(style_pos_neg, subset=["FII Fut ROC", "Prop Fut ROC", "Retail Fut ROC", "Nifty Chg (Pts)"])
+        .map(style_pos_neg, subset=["Nifty Chg (Pts)", "FII Fut ROC", "Prop Fut ROC", "Retail Fut ROC"])
         .map(style_sentiment, subset=["Range Status", "Big Player Bias", "Candle Type", "Result"]),
         use_container_width=True,
         hide_index=True,
