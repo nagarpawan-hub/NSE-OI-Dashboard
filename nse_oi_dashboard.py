@@ -6,8 +6,6 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -1614,84 +1612,6 @@ def style_pos_neg(val) -> str:
     return ""
 
 
-def _apply_dark_layout(fig: go.Figure, height: int = 350, bottom_margin: int = 70) -> go.Figure:
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0b1324",
-        plot_bgcolor="#0b1324",
-        font=dict(color="#e2e8f0"),
-        height=height,
-        margin=dict(l=20, r=20, t=50, b=bottom_margin),
-        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
-    )
-    return fig
-
-
-def make_trend_chart(df_plot: pd.DataFrame, y_col: str, title: str) -> go.Figure:
-    plot_df = df_plot.copy()
-    plot_df["Date_Str"] = plot_df["Date"].dt.strftime("%d %b")
-    fig = px.bar(
-        plot_df, x="Date_Str", y=y_col, color="Participant", barmode="group",
-        color_discrete_map=COLOR_MAP, title=title,
-        labels={"Date_Str": "Trading Session", y_col: "Net Contracts"},
-    )
-    fig.add_hline(y=0, line_width=1, line_dash="dash", line_color="#64748b")
-    fig.update_layout(hovermode="x unified")
-    return _apply_dark_layout(fig, height=340, bottom_margin=65)
-
-
-def make_tug_of_war_chart(df_day: pd.DataFrame) -> go.Figure:
-    cli = df_day[df_day["Client Type"] == "Client"].iloc[0]
-    inst = df_day[df_day["Client Type"] != "Client"]
-    categories = ["Index Futures Net", "Index Calls Net", "Index Puts Net"]
-    client_vals = [cli["Fut_Net_Pos"], cli["Opt_Net_Call"], cli["Opt_Net_Put"]]
-    inst_vals = [inst["Fut_Net_Pos"].sum(), inst["Opt_Net_Call"].sum(), inst["Opt_Net_Put"].sum()]
-
-    fig = go.Figure()
-    fig.add_trace(go.Bar(name="Client (Retail)", y=categories, x=client_vals, orientation="h", marker_color="#38BDF8", text=[f"{v:+,.0f}" for v in client_vals], textposition="auto"))
-    fig.add_trace(go.Bar(name="Institutions (FII + Pro + DII)", y=categories, x=inst_vals, orientation="h", marker_color="#EF4444", text=[f"{v:+,.0f}" for v in inst_vals], textposition="auto"))
-    fig.add_vline(x=0, line_width=1.5, line_color="#64748b")
-    fig.update_layout(title="Retail vs. Institutional Zero-Sum Tug-of-War", barmode="group")
-    return _apply_dark_layout(fig, height=300, bottom_margin=60)
-
-
-def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
-    plot_df = df_study.sort_values("Date").tail(30).copy()
-    plot_df["Date_Str"] = plot_df["Date"].dt.strftime("%d %b")
-
-    followed_y = [r["Day_Range_Pts"] if r["Follow_Verdict"].startswith("✅") else None for _, r in plot_df.iterrows()]
-    trap_y = [r["Day_Range_Pts"] if r["Follow_Verdict"].startswith("⚠️") else None for _, r in plot_df.iterrows()]
-    neutral_y = [r["Day_Range_Pts"] if not (r["Follow_Verdict"].startswith("✅") or r["Follow_Verdict"].startswith("⚠️")) else None for _, r in plot_df.iterrows()]
-
-    fig = go.Figure()
-    fig.add_trace(go.Bar(name="Followed Big Players", x=plot_df["Date_Str"], y=followed_y, marker_color="#10b981", text=[f"{v:.0f}" if v is not None else "" for v in followed_y], textposition="outside"))
-    fig.add_trace(go.Bar(name="Trap / Reversal", x=plot_df["Date_Str"], y=trap_y, marker_color="#ef4444", text=[f"{v:.0f}" if v is not None else "" for v in trap_y], textposition="outside"))
-    fig.add_trace(go.Bar(name="Flat / Breakout", x=plot_df["Date_Str"], y=neutral_y, marker_color="#64748b", text=[f"{v:.0f}" if v is not None else "" for v in neutral_y], textposition="outside"))
-    fig.add_trace(go.Scatter(name="India VIX Expected Range", x=plot_df["Date_Str"], y=plot_df["VIX_Exp_Pts"], mode="lines+markers", line=dict(color="#38bdf8", width=2.5, dash="dot"), marker=dict(size=6)))
-    fig.update_layout(
-        title=dict(text="Nifty Day Candle Range vs. India VIX Expected Range", x=0.0, font=dict(size=15)),
-        barmode="overlay", yaxis_title="Points (High - Low)", xaxis=dict(tickangle=-45), hovermode="x unified",
-    )
-    return _apply_dark_layout(fig, height=390, bottom_margin=95)
-
-
-def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.Figure:
-    melted = df_corr.melt(
-        id_vars="Participant",
-        value_vars=["Fut 1D ROC Corr (r)", "Fut Net OI Corr (r)", "Opt Net (C-P) Corr (r)"],
-        var_name="Metric",
-        value_name="Correlation (r)",
-    )
-    fig = px.bar(
-        melted, x="Participant", y="Correlation (r)", color="Metric", barmode="group",
-        title=f"Participant Correlation (r) with Next-Day Nifty — {window_label}",
-        color_discrete_sequence=["#38bdf8", "#818cf8", "#f59e0b"], text_auto=".2f",
-    )
-    fig.add_hline(y=0, line_width=1.5, line_color="#64748b")
-    fig.update_layout(yaxis=dict(range=[-1.05, 1.05]))
-    return _apply_dark_layout(fig, height=360, bottom_margin=80)
-
-
 # -----------------------------------------------------------------------------
 # 5. SESSION STATE, SIDEBAR, AUTO-REFRESH ENGINE & DATA LOADING
 # -----------------------------------------------------------------------------
@@ -1785,7 +1705,6 @@ with st.sidebar:
     selected_date = st.selectbox("Primary Session Date", options=list(reversed(valid_dates)), format_func=lambda d: pd.Timestamp(d).strftime("%d %b %Y (%a)"))
     compare_options = [d for d in reversed(valid_dates) if d != selected_date] or list(reversed(valid_dates))
     compare_date = st.selectbox("Compare Session Date", options=compare_options, format_func=lambda d: pd.Timestamp(d).strftime("%d %b %Y (%a)"))
-    chart_days = st.slider("Chart Lookback (Days)", min_value=2, max_value=min(20, len(valid_dates)), value=min(7, len(valid_dates)))
 
 df_today = df_all[df_all["Date"] == selected_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 df_comp = df_all[df_all["Date"] == compare_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
@@ -2467,33 +2386,3 @@ with tab_raw:
         file_name=f"nse_participant_oi_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.csv",
         mime="text/csv",
     )
-
-
-# -----------------------------------------------------------------------------
-# SECTION 7: ALL VISUAL ANALYTICS GRAPHS SHIFTED TO THE BOTTOM (DARK THEME)
-# -----------------------------------------------------------------------------
-st.markdown(f'<div class="section-header">7. Visual Analytics — 3M Correlation, VIX Range Backtest, Tug-of-War & {chart_days}-Day Trends</div>', unsafe_allow_html=True)
-
-if not df_corr.empty:
-    st.plotly_chart(make_correlation_bar_chart(df_corr, oi_window_choice), use_container_width=True)
-
-if not df_study.empty:
-    st.caption(
-        "🟢 **Green Bar** = Nifty followed FII + Prop direction  |  "
-        "🔴 **Red Bar** = Trap / Reversal against Big Players  |  "
-        "🔵 **Dotted Line** = India VIX Expected Daily Range (bars above the line = high-momentum trend/expansion days)."
-    )
-    st.plotly_chart(make_vix_range_backtest_chart(df_study), use_container_width=True)
-
-st.plotly_chart(make_tug_of_war_chart(df_today), use_container_width=True)
-
-chart_dates = [d for d in valid_dates if d <= selected_date][-chart_days:]
-df_chart = df_all[df_all["Date"].isin(chart_dates)].sort_values("Date")
-
-g1, g2, g3 = st.columns(3)
-with g1:
-    st.plotly_chart(make_trend_chart(df_chart, "Fut_Net_Pos", "Index Futures Net Position"), use_container_width=True)
-with g2:
-    st.plotly_chart(make_trend_chart(df_chart, "Opt_Net_Call", "Index Options Net Call"), use_container_width=True)
-with g3:
-    st.plotly_chart(make_trend_chart(df_chart, "Opt_Net_Put", "Index Options Net Put"), use_container_width=True)
