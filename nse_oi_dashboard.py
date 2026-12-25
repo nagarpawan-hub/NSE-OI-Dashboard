@@ -96,7 +96,7 @@ COLOR_MAP = {
 # -----------------------------------------------------------------------------
 # 0. FALLBACK DATA & SENTIMENT TEMPLATES
 # -----------------------------------------------------------------------------
-def build_builtin_fallback_df(num_days: int = 22) -> pd.DataFrame:
+def build_builtin_fallback_df(num_days: int = 66) -> pd.DataFrame:
     """Verified multi-session NSE Participant-Wise OI fallback when offline."""
     dates = pd.bdate_range(end=datetime.now().date(), periods=max(num_days, 22))
     records = []
@@ -297,7 +297,7 @@ def fetch_all_live_markets() -> list[dict]:
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def fetch_nse_oi_history(num_trading_days: int = 23, end_date: datetime = None) -> pd.DataFrame:
+def fetch_nse_oi_history(num_trading_days: int = 66, end_date: datetime = None) -> pd.DataFrame:
     if end_date is None:
         end_date = datetime.now()
 
@@ -442,7 +442,7 @@ def load_from_excel_or_csv(uploaded_file) -> pd.DataFrame:
         numeric_cols = [c for c in df.columns if c not in ("Client Type", "Date")]
         for col in numeric_cols:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
-        base = build_builtin_fallback_df(22)
+        base = build_builtin_fallback_df(66)
         combined = pd.concat([base[base["Date"] != dt], df], ignore_index=True)
         return combined.sort_values(["Date", "Client Type"]).reset_index(drop=True)
 
@@ -459,7 +459,7 @@ def load_from_excel_or_csv(uploaded_file) -> pd.DataFrame:
 
 
 # -----------------------------------------------------------------------------
-# 2. ANALYSIS, SENTIMENT FLOW, PLAYBOOK & 1M/3M CANDLE-VS-OI BACKTEST ENGINE
+# 2. ANALYSIS, SENTIMENT FLOW, PLAYBOOK & 3M CORRELATION ENGINE
 # -----------------------------------------------------------------------------
 def derive_channel_sentiments(name: str, pct: float) -> dict:
     if pct >= 0.45:
@@ -562,17 +562,44 @@ def compute_metrics(df_raw: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_vix: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def _safe_corr(s1: pd.Series, s2: pd.Series) -> float:
+    valid = pd.concat([s1, s2], axis=1).dropna()
+    if len(valid) < 3 or valid.iloc[:, 0].std() == 0 or valid.iloc[:, 1].std() == 0:
+        return 0.0
+    return round(float(valid.iloc[:, 0].corr(valid.iloc[:, 1])), 2)
+
+
+def _dir_match_pct(signal: pd.Series, nifty_chg: pd.Series) -> float:
+    valid = pd.concat([signal, nifty_chg], axis=1).dropna()
+    valid = valid[(valid.iloc[:, 0] != 0) & (valid.iloc[:, 1] != 0)]
+    if len(valid) == 0:
+        return 0.0
+    matches = ((valid.iloc[:, 0] > 0) & (valid.iloc[:, 1] > 0)) | ((valid.iloc[:, 0] < 0) & (valid.iloc[:, 1] < 0))
+    return round((matches.sum() / len(valid)) * 100.0, 1)
+
+
+def _corr_verdict(r_val: float, is_retail: bool = False) -> str:
+    if r_val >= 0.40:
+        return "Strong Positive Driver"
+    if r_val >= 0.15:
+        return "Moderate Positive Driver"
+    if r_val <= -0.40:
+        return "Strong Contrarian / Inverse" if is_retail else "Strong Inverse / Hedge"
+    if r_val <= -0.15:
+        return "Moderate Contrarian / Inverse" if is_retail else "Moderate Inverse / Hedge"
+    return "Weak / Range-Bound Noise"
+
+
+def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_vix: pd.DataFrame) -> tuple[pd.DataFrame, dict, pd.DataFrame]:
     """
-    Aligns Prior-Day (T-1) Big Player (FII + Prop) OI Bias & India VIX with Next-Day (T)
-    Nifty 50 Daily Candle Range, Prev Close, and Trend Follow-Through behavior.
+    Aligns Prior-Day (T-1) FII, Prop, Retail & DII OI with Next-Day (T) Nifty 50
+    Daily Candle Range, Prev Close, India VIX, and computes 1M/3M Correlation Matrix.
     """
-    # 1. Summarize Big Player (FII + Pro) Bias per OI Date
-    oi_dates = sorted(df_all["Date"].unique())[1:]  # skip oldest (no ROC)
+    oi_dates = sorted(df_all["Date"].unique())[1:]
     oi_rows = []
     for dt in oi_dates:
         sub = df_all[df_all["Date"] == dt].set_index("Client Type")
-        if "FII" not in sub.index or "Pro" not in sub.index:
+        if "FII" not in sub.index or "Pro" not in sub.index or "Client" not in sub.index:
             continue
         fii_s = sentiment_score(sub.loc["FII", "Fut_Conclusion"]) + sentiment_score(sub.loc["FII", "Opt_Conclusion"])
         pro_s = sentiment_score(sub.loc["Pro", "Fut_Conclusion"]) + sentiment_score(sub.loc["Pro", "Opt_Conclusion"])
@@ -592,21 +619,31 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
             "OI_Date": pd.Timestamp(dt),
             "BigPlayer_Score": smart,
             "BigPlayer_Bias": bias,
-            "FII_Pro_Fut_ROC": float(sub.loc["FII", "Fut_ROC"] + sub.loc["Pro", "Fut_ROC"]),
+            "FII_Fut_ROC": float(sub.loc["FII", "Fut_ROC"]),
             "FII_Fut_Net": float(sub.loc["FII", "Fut_Net_Pos"]),
-            "Client_Net_Put": float(sub.loc["Client", "Opt_Net_Put"]) if "Client" in sub.index else 0.0,
+            "FII_Opt_Net": float(sub.loc["FII", "Opt_Net_Pos"]),
+            "Pro_Fut_ROC": float(sub.loc["Pro", "Fut_ROC"]),
+            "Pro_Fut_Net": float(sub.loc["Pro", "Fut_Net_Pos"]),
+            "Pro_Opt_Net": float(sub.loc["Pro", "Opt_Net_Pos"]),
+            "Client_Fut_ROC": float(sub.loc["Client", "Fut_ROC"]),
+            "Client_Fut_Net": float(sub.loc["Client", "Fut_Net_Pos"]),
+            "Client_Opt_Net": float(sub.loc["Client", "Opt_Net_Pos"]),
+            "Client_Net_Put": float(sub.loc["Client", "Opt_Net_Put"]),
+            "DII_Fut_ROC": float(sub.loc["DII", "Fut_ROC"]) if "DII" in sub.index else 0.0,
+            "DII_Fut_Net": float(sub.loc["DII", "Fut_Net_Pos"]) if "DII" in sub.index else 0.0,
+            "DII_Opt_Net": float(sub.loc["DII", "Opt_Net_Pos"]) if "DII" in sub.index else 0.0,
+            "FII_Pro_Fut_ROC": float(sub.loc["FII", "Fut_ROC"] + sub.loc["Pro", "Fut_ROC"]),
         })
     df_oi_sum = pd.DataFrame(oi_rows).sort_values("OI_Date").reset_index(drop=True)
     if df_oi_sum.empty:
-        return pd.DataFrame(), {}
+        return pd.DataFrame(), {}, pd.DataFrame()
 
-    # 2. Prepare Nifty & VIX daily data (with synthetic fallback aligned to OI dates if offline)
     if df_nifty.empty or len(df_nifty) < 5:
         base_dates = sorted(df_all["Date"].unique())
         synth_rows = []
         price = 25500.0
         for i, d in enumerate(base_dates):
-            chg = 110.0 * math.sin(i * 0.55)
+            chg = 110.0 * math.sin(i * 0.45)
             o = price + chg * 0.25
             c = price + chg
             h = max(o, c) + 65.0 + (i % 4) * 18.0
@@ -632,10 +669,9 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
         df_n["VIX_Close"] = df_n["VIX_Close"].ffill().bfill().fillna(14.5)
         df_n["Prev_VIX"] = df_n["VIX_Close"].shift(1).fillna(df_n["VIX_Close"])
 
-    # 3. Merge Day T-1 OI (Prev_Date == OI_Date) with Day T Candle (Date)
     merged = df_n.merge(df_oi_sum, left_on="Prev_Date", right_on="OI_Date", how="inner")
     if merged.empty:
-        return pd.DataFrame(), {}
+        return pd.DataFrame(), {}, pd.DataFrame()
 
     merged["Day_Range_Pts"] = merged["High"] - merged["Low"]
     merged["Day_Range_Pct"] = (merged["Day_Range_Pts"] / merged["Prev_Close"]) * 100.0
@@ -676,7 +712,6 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
             if chg > 15:
                 return "⚠️ Reversed / Trapped"
             return "⚪ Flat / Chop"
-        # Mixed / Sideways
         if r["Range_vs_VIX"] <= 1.05:
             return "✅ Followed Range / Chop"
         return "⚡ Range Expansion Breakout"
@@ -684,30 +719,48 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
     merged["Candle_Behavior"] = merged.apply(_candle_behavior, axis=1)
     merged["Follow_Verdict"] = merged.apply(_follow_verdict, axis=1)
 
-    # 4. Aggregate Stats
+    # Build Participant Correlation Table vs Next-Day Nifty Move
+    corr_rows = []
+    for label, prefix, is_ret in [
+        ("FII", "FII", False),
+        ("PROP (Pro)", "Pro", False),
+        ("RETAIL (Clients)", "Client", True),
+        ("DII", "DII", False),
+    ]:
+        r_fut_roc = _safe_corr(merged[f"{prefix}_Fut_ROC"], merged["Net_Chg_Pts"])
+        r_fut_net = _safe_corr(merged[f"{prefix}_Fut_Net"], merged["Net_Chg_Pts"])
+        r_opt_net = _safe_corr(merged[f"{prefix}_Opt_Net"], merged["Net_Chg_Pts"])
+        match_pct = _dir_match_pct(merged[f"{prefix}_Fut_ROC"], merged["Net_Chg_Pts"])
+        corr_rows.append({
+            "Participant": label,
+            "Fut 1D ROC Corr (r)": r_fut_roc,
+            "Fut Net OI Corr (r)": r_fut_net,
+            "Opt Net (C-P) Corr (r)": r_opt_net,
+            "Next-Day Nifty Match %": match_pct,
+            "Relationship with Nifty": _corr_verdict(r_fut_roc, is_retail=is_ret),
+        })
+    df_corr = pd.DataFrame(corr_rows)
+
     total_days = len(merged)
     followed = merged["Follow_Verdict"].str.startswith("✅").sum()
     win_rate = round((followed / total_days) * 100.0, 1) if total_days else 0.0
-
     dir_df = merged[merged["BigPlayer_Bias"].isin(["Bullish", "Mild Bullish", "Bearish", "Mild Bearish"])]
     dir_rate = round((dir_df["Follow_Verdict"].str.startswith("✅").sum() / len(dir_df)) * 100.0, 1) if len(dir_df) else 0.0
-
-    avg_range = round(float(merged["Day_Range_Pts"].mean()), 1)
-    avg_vix_exp = round(float(merged["VIX_Exp_Pts"].mean()), 1)
-    avg_vix = round(float(merged["Prev_VIX"].mean()), 2)
-    expansion_days = int((merged["Range_vs_VIX"] >= 1.0).sum())
 
     stats = {
         "total_days": total_days,
         "win_rate": win_rate,
         "dir_rate": dir_rate,
-        "avg_range": avg_range,
-        "avg_vix_exp": avg_vix_exp,
-        "avg_vix": avg_vix,
-        "expansion_days": expansion_days,
+        "avg_range": round(float(merged["Day_Range_Pts"].mean()), 1),
+        "avg_vix_exp": round(float(merged["VIX_Exp_Pts"].mean()), 1),
+        "avg_vix": round(float(merged["Prev_VIX"].mean()), 2),
+        "expansion_days": int((merged["Range_vs_VIX"] >= 1.0).sum()),
         "live_candle": live_candle,
+        "fii_corr": df_corr.loc[df_corr["Participant"] == "FII", "Fut 1D ROC Corr (r)"].iloc[0],
+        "pro_corr": df_corr.loc[df_corr["Participant"] == "PROP (Pro)", "Fut 1D ROC Corr (r)"].iloc[0],
+        "ret_corr": df_corr.loc[df_corr["Participant"] == "RETAIL (Clients)", "Fut 1D ROC Corr (r)"].iloc[0],
     }
-    return merged.sort_values("Date", ascending=False).reset_index(drop=True), stats
+    return merged.sort_values("Date", ascending=False).reset_index(drop=True), stats, df_corr
 
 
 def build_next_day_verdict(df_day: pd.DataFrame) -> tuple[str, str, str]:
@@ -913,9 +966,9 @@ def style_sentiment(val: str) -> str:
     if not isinstance(val, str):
         return ""
     v = val.lower()
-    if "bullish" in v or "✅" in v:
+    if "bullish" in v or "✅" in v or "positive" in v:
         return "background-color: #dcfce7; color: #166534; font-weight: 600;"
-    if "bearish" in v or "cautious" in v or "risk-off" in v or "⚠️" in v or "trap" in v:
+    if "bearish" in v or "cautious" in v or "risk-off" in v or "⚠️" in v or "trap" in v or "inverse" in v or "contrarian" in v:
         return "background-color: #fee2e2; color: #991b1b; font-weight: 600;"
     return "background-color: #f3f4f6; color: #374151;"
 
@@ -996,6 +1049,32 @@ def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
     return fig
 
 
+def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.Figure:
+    melted = df_corr.melt(
+        id_vars="Participant",
+        value_vars=["Fut 1D ROC Corr (r)", "Fut Net OI Corr (r)", "Opt Net (C-P) Corr (r)"],
+        var_name="Metric",
+        value_name="Correlation (r)",
+    )
+    fig = px.bar(
+        melted,
+        x="Participant",
+        y="Correlation (r)",
+        color="Metric",
+        barmode="group",
+        title=f"FII, Prop & Retail Correlation (r) with Next-Day Nifty 50 Move — {window_label}",
+        color_discrete_sequence=["#0ea5e9", "#6366f1", "#f59e0b"],
+        text_auto=".2f",
+    )
+    fig.add_hline(y=0, line_width=1.5, line_color="#334155")
+    fig.update_layout(
+        template="plotly_white", height=340, yaxis=dict(range=[-1.05, 1.05]),
+        margin=dict(l=20, r=20, t=55, b=20),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
 # -----------------------------------------------------------------------------
 # 4. SESSION STATE, SIDEBAR & DATA LOADING
 # -----------------------------------------------------------------------------
@@ -1009,9 +1088,10 @@ with st.sidebar:
 
     oi_window_choice = st.radio(
         "OI & Candle Backtest Window",
-        ["1 Month (~22 Sessions)", "3 Months (~65 Sessions)"],
+        ["3 Months (~65 Sessions)", "1 Month (~22 Sessions)"],
+        index=0,
     )
-    target_sessions = 23 if "1 Month" in oi_window_choice else 66
+    target_sessions = 66 if "3 Months" in oi_window_choice else 23
 
     data_source = st.radio("NSE F&O Data Source", ["Live NSE Archives (+ Fallback)", "Upload Workbook / NSE CSV"])
     if data_source == "Live NSE Archives (+ Fallback)":
@@ -1051,8 +1131,8 @@ with st.sidebar:
 df_today = df_all[df_all["Date"] == selected_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 df_comp = df_all[df_all["Date"] == compare_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 
-# Build 1M / 3M OI vs Next-Day Candle & VIX Study
-df_study, study_stats = build_oi_candle_vix_study(df_all, nifty_hist_df, vix_hist_df)
+# Build 3M / 1M OI vs Next-Day Candle, VIX & Participant Correlation Study
+df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df, vix_hist_df)
 
 
 # -----------------------------------------------------------------------------
@@ -1145,10 +1225,10 @@ with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News
 
 
 # -----------------------------------------------------------------------------
-# SECTION 2: 1M / 3M DAILY OI vs NEXT-DAY NIFTY CANDLE & INDIA VIX SUMMARY
+# SECTION 2: 3M / 1M CORRELATION (FII, PROP, RETAIL vs NIFTY) & DAILY CANDLE SUMMARY
 # -----------------------------------------------------------------------------
 st.markdown(
-    f'<div class="section-header">2. Daily Summary: How Nifty Candle Behaves vs. Prior-Day Big Player OI & India VIX ({oi_window_choice})</div>',
+    f'<div class="section-header">2. FII, Prop & Retail Correlation with Nifty Movement & Daily Candle Summary ({oi_window_choice})</div>',
     unsafe_allow_html=True,
 )
 
@@ -1156,18 +1236,34 @@ if not df_study.empty and study_stats:
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Sessions Analyzed", f"{study_stats['total_days']} Days", "Live OHLC" if study_stats["live_candle"] else "Fallback OHLC")
     k2.metric("Big Player Follow-Through", f"{study_stats['win_rate']}%", f"Directional: {study_stats['dir_rate']}%")
-    k3.metric("Avg Actual Day Range", f"{study_stats['avg_range']:,.1f} pts", f"VIX Exp: ±{study_stats['avg_vix_exp']:,.1f} pts")
-    k4.metric("VIX Range Expansion Days", f"{study_stats['expansion_days']} / {study_stats['total_days']}", f"Avg India VIX: {study_stats['avg_vix']:.2f}")
+    k3.metric("FII vs. Retail Corr (r)", f"FII: {study_stats['fii_corr']:+.2f}", f"Retail: {study_stats['ret_corr']:+.2f} | Prop: {study_stats['pro_corr']:+.2f}")
+    k4.metric("Avg Actual Day Range", f"{study_stats['avg_range']:,.1f} pts", f"VIX Exp: ±{study_stats['avg_vix_exp']:,.1f} pts")
+
+    st.markdown("**🔗 Correlation Matrix: Prior-Day (T-1) FII, Prop & Retail Positioning vs. Next-Day (T) Nifty 50 Movement**")
+    st.dataframe(
+        df_corr.style
+        .format({
+            "Fut 1D ROC Corr (r)": "{:+.2f}",
+            "Fut Net OI Corr (r)": "{:+.2f}",
+            "Opt Net (C-P) Corr (r)": "{:+.2f}",
+            "Next-Day Nifty Match %": "{:.1f}%",
+        })
+        .map(style_pos_neg, subset=["Fut 1D ROC Corr (r)", "Fut Net OI Corr (r)", "Opt Net (C-P) Corr (r)"])
+        .map(style_sentiment, subset=["Relationship with Nifty"]),
+        use_container_width=True,
+        hide_index=True,
+    )
 
     st.markdown(
         f"""
-        <div class="bias-banner bias-neutral" style="margin-top:0.5rem; margin-bottom:0.8rem;">
+        <div class="bias-banner bias-neutral" style="margin-top:0.4rem; margin-bottom:0.8rem;">
             <div style="font-size:0.92rem; line-height:1.5;">
-                <b>📌 Trend-Following Summary ({study_stats['total_days']} Sessions):</b>
-                Over this window, Nifty followed the prior-day <b>FII + Prop</b> positioning in <b>{study_stats['win_rate']}%</b> of sessions
-                (<b>{study_stats['dir_rate']}%</b> on clear directional days). Actual daily candle range averaged
-                <b>{study_stats['avg_range']:,.1f} pts</b> vs. India VIX implied range of <b>±{study_stats['avg_vix_exp']:,.1f} pts</b>
-                (<b>{study_stats['expansion_days']}</b> range-expansion trend days).
+                <b>📌 {oi_window_choice} Correlation & Trend Summary ({study_stats['total_days']} Sessions):</b>
+                FII Futures 1D ROC shows a <b>{study_stats['fii_corr']:+.2f}</b> correlation with next-day Nifty moves,
+                Prop shows <b>{study_stats['pro_corr']:+.2f}</b>, and Retail (Clients) shows <b>{study_stats['ret_corr']:+.2f}</b>
+                (negative = contrarian indicator). Nifty followed prior-day <b>FII + Prop</b> positioning in
+                <b>{study_stats['win_rate']}%</b> of sessions, with actual day range averaging <b>{study_stats['avg_range']:,.1f} pts</b>
+                vs. India VIX implied range of <b>±{study_stats['avg_vix_exp']:,.1f} pts</b>.
             </div>
         </div>
         """,
@@ -1175,34 +1271,35 @@ if not df_study.empty and study_stats:
     )
 
     display_study = df_study[[
-        "Date", "Prev_Close", "Prev_VIX", "VIX_Exp_Pts", "BigPlayer_Bias",
-        "FII_Pro_Fut_ROC", "Open", "High", "Low", "Close", "Net_Chg_Pts",
+        "Date", "Prev_Close", "Prev_VIX", "VIX_Exp_Pts",
+        "FII_Fut_ROC", "Pro_Fut_ROC", "Client_Fut_ROC", "BigPlayer_Bias",
+        "Open", "High", "Low", "Close", "Net_Chg_Pts",
         "Day_Range_Pts", "Range_vs_VIX", "Candle_Behavior", "Follow_Verdict",
     ]].copy()
     display_study["Date"] = display_study["Date"].dt.strftime("%d %b %Y")
     display_study = display_study.rename(columns={
         "Prev_Close": "Prev Close", "Prev_VIX": "India VIX", "VIX_Exp_Pts": "VIX Exp (±Pts)",
-        "BigPlayer_Bias": "Prior-Day Big Player Bias", "FII_Pro_Fut_ROC": "FII+Pro Fut ROC",
-        "Net_Chg_Pts": "Nifty Chg (Pts)", "Day_Range_Pts": "Day Range (Pts)",
-        "Range_vs_VIX": "Range/VIX", "Candle_Behavior": "Next-Day Candle Behavior",
-        "Follow_Verdict": "Followed Big Players?",
+        "FII_Fut_ROC": "FII Fut ROC", "Pro_Fut_ROC": "Prop Fut ROC", "Client_Fut_ROC": "Retail Fut ROC",
+        "BigPlayer_Bias": "Big Player Bias", "Net_Chg_Pts": "Nifty Chg (Pts)",
+        "Day_Range_Pts": "Day Range (Pts)", "Range_vs_VIX": "Range/VIX",
+        "Candle_Behavior": "Next-Day Candle Behavior", "Follow_Verdict": "Followed Big Players?",
     })
 
     st.dataframe(
         display_study.style
         .format({
             "Prev Close": "{:,.1f}", "India VIX": "{:.2f}", "VIX Exp (±Pts)": "{:,.0f}",
-            "FII+Pro Fut ROC": "{:+,.0f}", "Open": "{:,.1f}", "High": "{:,.1f}",
-            "Low": "{:,.1f}", "Close": "{:,.1f}", "Nifty Chg (Pts)": "{:+,.1f}",
-            "Day Range (Pts)": "{:,.1f}", "Range/VIX": "{:.2f}x",
+            "FII Fut ROC": "{:+,.0f}", "Prop Fut ROC": "{:+,.0f}", "Retail Fut ROC": "{:+,.0f}",
+            "Open": "{:,.1f}", "High": "{:,.1f}", "Low": "{:,.1f}", "Close": "{:,.1f}",
+            "Nifty Chg (Pts)": "{:+,.1f}", "Day Range (Pts)": "{:,.1f}", "Range/VIX": "{:.2f}x",
         })
-        .map(style_pos_neg, subset=["FII+Pro Fut ROC", "Nifty Chg (Pts)"])
-        .map(style_sentiment, subset=["Prior-Day Big Player Bias", "Next-Day Candle Behavior", "Followed Big Players?"]),
+        .map(style_pos_neg, subset=["FII Fut ROC", "Prop Fut ROC", "Retail Fut ROC", "Nifty Chg (Pts)"])
+        .map(style_sentiment, subset=["Big Player Bias", "Next-Day Candle Behavior", "Followed Big Players?"]),
         use_container_width=True,
         hide_index=True,
     )
 else:
-    st.info("Not enough overlapping OI and Nifty candle sessions to build the multi-month comparison table.")
+    st.info("Not enough overlapping OI and Nifty candle sessions to build the 3-month correlation table.")
 
 
 # -----------------------------------------------------------------------------
@@ -1476,7 +1573,10 @@ with st.expander("➕ Score & Add Custom Headline / TV Ticker / YouTube Summary"
 # -----------------------------------------------------------------------------
 # SECTION 7: ALL GRAPHS SHIFTED TO THE BOTTOM
 # -----------------------------------------------------------------------------
-st.markdown(f'<div class="section-header">7. Visual Analytics — VIX Range Backtest, Tug-of-War & {chart_days}-Day Trends</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="section-header">7. Visual Analytics — 3M Correlation, VIX Range Backtest, Tug-of-War & {chart_days}-Day Trends</div>', unsafe_allow_html=True)
+
+if not df_corr.empty:
+    st.plotly_chart(make_correlation_bar_chart(df_corr, oi_window_choice), use_container_width=True)
 
 if not df_study.empty:
     st.plotly_chart(make_vix_range_backtest_chart(df_study), use_container_width=True)
