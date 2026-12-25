@@ -2,12 +2,15 @@ import io
 import json
 import math
 import re
-from datetime import datetime, timedelta
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote_plus
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 # -----------------------------------------------------------------------------
 # PAGE CONFIGURATION & STYLING
@@ -45,9 +48,9 @@ st.markdown(
         .bias-neutral { background-color: #fffbeb; border-color: #f59e0b; color: #92400e; }
         .vix-strip {
             margin-top: 8px; padding: 8px 10px; border-radius: 8px;
-            background-color: rgba(255, 255, 255, 0.75);
+            background-color: rgba(255, 255, 255, 0.78);
             border: 1px solid rgba(15, 23, 42, 0.12);
-            font-size: 0.86rem; line-height: 1.45; color: #0f172a;
+            font-size: 0.85rem; line-height: 1.45; color: #0f172a;
         }
         .p-card {
             border-radius: 10px; padding: 0.9rem 1rem; border: 1px solid #e5e7eb;
@@ -85,6 +88,7 @@ st.markdown(
         .badge-bear { background-color: #fee2e2; color: #991b1b; }
         .badge-neut { background-color: #f3f4f6; color: #374151; }
         .badge-cyan { background-color: #cffafe; color: #155e75; }
+        .badge-wknd { background-color: #ede9fe; color: #5b21b6; }
         .strategy-table {
             width: 100%; border-collapse: collapse; margin-top: 0.5rem; margin-bottom: 1rem;
             background-color: #ffffff; border-radius: 10px; overflow: hidden;
@@ -106,6 +110,10 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+IST = timezone(timedelta(hours=5, minutes=30))
+NOW_IST = datetime.now(IST)
+IS_WEEKEND = NOW_IST.weekday() >= 5  # Saturday (5) or Sunday (6)
+
 PARTICIPANTS = ["FII", "Pro", "Client", "DII"]
 DISPLAY_NAMES = {"Client": "CLIENTS (Retail)", "DII": "DII", "FII": "FII", "Pro": "PROP (Pro)"}
 SHORT_NAMES = {"Client": "CLIENTS", "DII": "DII", "FII": "FII", "Pro": "PROP"}
@@ -114,6 +122,16 @@ COLOR_MAP = {
     "FII": "#EF4444",
     "PROP": "#F59E0B",
     "DII": "#10B981",
+}
+
+REFRESH_OPTIONS = {
+    "Every 5 Min (Default)": 300,
+    "Every 1 Min": 60,
+    "Every 3 Min": 180,
+    "Every 10 Min": 600,
+    "Every 15 Min": 900,
+    "Every 30 Min": 1800,
+    "Off (Manual Only)": 0,
 }
 
 
@@ -185,35 +203,139 @@ DEFAULT_STOCK_WATCHLIST = [
 
 DEFAULT_NARRATIVES = [
     {
-        "Channel": "News & Financial Websites (Moneycontrol, ET, Mint)",
+        "Channel": "Moneycontrol, ET & Mint (Indian Markets)",
         "Items": [
-            {"Scope": "Crude Oil", "Sentiment": "Bullish India", "Headline": "Brent crude retreats on ample supply, easing India CAD & inflation concerns."},
-            {"Scope": "Indian Index", "Sentiment": "Cautious", "Headline": "FIIs add short index calls even as DII cash inflows cushion downside dips."},
-            {"Scope": "Bitcoin", "Sentiment": "Risk-Off", "Headline": "Bitcoin pullback reflects broader global risk-asset deleveraging and firm USD."},
+            {"Scope": "Indian Index", "Sentiment": "Cautious", "Headline": "FIIs add short index calls even as DII cash inflows cushion downside dips.", "Source": "Moneycontrol"},
+            {"Scope": "Crude Oil", "Sentiment": "Bullish", "Headline": "Brent crude retreats on ample supply, easing India CAD & inflation concerns.", "Source": "Economic Times"},
         ],
     },
     {
-        "Channel": "Business TV Channels (CNBC-TV18, ET Now, Zee Business)",
+        "Channel": "Bloomberg & Reuters (Global Macro & Commodities)",
         "Items": [
-            {"Scope": "Indian Stocks", "Sentiment": "Bullish Rotation", "Headline": "Market experts favor OMCs, Aviation, and Private Banks over index longs."},
-            {"Scope": "Indian Index", "Sentiment": "Range-Bound", "Headline": "Key Put-writer support zone holding; stiff Call wall caps upside rallies."},
-            {"Scope": "Gold & Silver", "Sentiment": "Consolidation", "Headline": "Commodity desks advise staggered buying in MCX Gold & Silver on dips."},
+            {"Scope": "Global Macro", "Sentiment": "Neutral / Mixed", "Headline": "Global equities await US yield direction as crude & gold consolidate.", "Source": "Bloomberg"},
+            {"Scope": "Bitcoin", "Sentiment": "Bearish / Cautious", "Headline": "Bitcoin weekend volatility tracks global liquidity and US dollar strength.", "Source": "Reuters"},
         ],
     },
     {
-        "Channel": "YouTube Influencers & FinTwit Option Analysts",
+        "Channel": "Dhan, FYERS, TV Channels & YouTube Influencers",
         "Items": [
-            {"Scope": "Indian Index", "Sentiment": "Contrarian Bearish", "Headline": "Heavy Retail net calls/short puts vs FII/Pro positioning flags trap risk on gaps."},
-            {"Scope": "Indian Stocks", "Sentiment": "Stock-Specific", "Headline": "Swing traders focus on high-delivery midcap breakouts with strict trailing SL."},
-            {"Scope": "Bitcoin", "Sentiment": "Wait & Watch", "Headline": "Crypto creators eye high-timeframe demand zones before fresh spot entries."},
+            {"Scope": "Indian Index", "Sentiment": "Two-Way / Tactical", "Headline": "FYERS & Dhan option desks highlight heavy Call writing at overhead resistance.", "Source": "FYERS / Dhan"},
+            {"Scope": "Indian Stocks", "Sentiment": "Bullish", "Headline": "CNBC-TV18, ET Now & YouTube analysts favor OMCs, Aviation & Private Banks.", "Source": "TV / YouTube"},
         ],
     },
 ]
 
 
 # -----------------------------------------------------------------------------
-# 1. LIVE DATA FETCHERS (YAHOO FINANCE, COINGECKO, NSE OI, OPTION CHAIN, CASH)
+# 1. LIVE DATA FETCHERS (NEWS RSS, YAHOO FINANCE, COINGECKO, NSE OI, OPTION CHAIN, CASH)
 # -----------------------------------------------------------------------------
+def score_custom_headline(headline: str) -> str:
+    bull = bool(re.search(r"(bullish|rally|breakout|surge|buy|inflow|gain|drop in crude|cool|ease|boost|strong|high|jump|soar|recover|up\b|positive)", headline, re.I))
+    bear = bool(re.search(r"(bearish|fall|crash|sell|short|outflow|risk-off|warn|resistance|dip|slump|pressure|drop|slide|tumble|down\b|fear|weak|cut)", headline, re.I))
+    if bull and not bear:
+        return "Bullish"
+    if bear and not bull:
+        return "Bearish / Cautious"
+    if bull and bear:
+        return "Two-Way / Tactical"
+    return "Neutral / Mixed"
+
+
+def _fetch_google_news_rss(query: str, max_items: int = 4) -> list[dict]:
+    """Fetches live headlines from Google News RSS (works 24/7 including weekends)."""
+    url = f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    items = []
+    try:
+        resp = requests.get(url, headers=headers, timeout=6)
+        if resp.status_code == 200 and "<item>" in resp.text:
+            root = ET.fromstring(resp.content)
+            for item in root.findall(".//item")[:max_items]:
+                title = (item.findtext("title") or "").strip()
+                pub = (item.findtext("pubDate") or "").strip()
+                src_el = item.find("source")
+                source_name = src_el.text.strip() if src_el is not None and src_el.text else "Market News"
+                # Clean trailing " - Source" from Google News title
+                clean_title = re.sub(r"\s+-\s+[^-]+$", "", title).strip()
+                if clean_title:
+                    items.append({
+                        "Headline": clean_title,
+                        "Source": source_name,
+                        "Published": pub[:16],
+                        "Sentiment": score_custom_headline(clean_title),
+                    })
+    except Exception:
+        pass
+    return items
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_live_multi_source_news() -> tuple[list[dict], dict]:
+    """
+    Fetches live 24/7 news (including weekends) from Moneycontrol, ET, Mint,
+    Bloomberg, Reuters, CNBC-TV18, ET Now, Zee Business, Dhan, FYERS & YouTube.
+    Returns (grouped_narratives, sentiment_summary_dict).
+    """
+    queries = [
+        (
+            "Moneycontrol, ET & Mint (Indian Markets)",
+            "Indian Index",
+            '(Nifty OR Sensex OR "Bank Nifty" OR FII OR DII) (site:moneycontrol.com OR site:economictimes.indiatimes.com OR site:livemint.com)',
+        ),
+        (
+            "Bloomberg & Reuters (Global Macro & Commodities)",
+            "Global Macro",
+            '("Crude Oil" OR Gold OR Silver OR Bitcoin OR "US Fed" OR "Indian stocks") (site:bloomberg.com OR site:reuters.com)',
+        ),
+        (
+            "Dhan, FYERS, TV Channels & YouTube Influencers",
+            "Brokers / TV / YT",
+            '(Nifty OR "Bank Nifty" OR "Option Chain" OR FII) (Dhan OR FYERS OR "CNBC TV18" OR "ET Now" OR "Zee Business" OR YouTube)',
+        ),
+    ]
+
+    groups = []
+    all_items = []
+    live_count = 0
+
+    for channel_name, scope_lbl, q in queries:
+        fetched = _fetch_google_news_rss(q, max_items=4)
+        if fetched:
+            live_count += len(fetched)
+            for it in fetched:
+                it["Scope"] = scope_lbl
+            groups.append({"Channel": channel_name, "Items": fetched, "Live": True})
+            all_items.extend(fetched)
+        else:
+            fallback = next((g for g in DEFAULT_NARRATIVES if g["Channel"] == channel_name), DEFAULT_NARRATIVES[0])
+            groups.append({"Channel": channel_name, "Items": fallback["Items"], "Live": False})
+            all_items.extend(fallback["Items"])
+
+    bull_n = sum(1 for x in all_items if "bullish" in x["Sentiment"].lower())
+    bear_n = sum(1 for x in all_items if "bearish" in x["Sentiment"].lower() or "cautious" in x["Sentiment"].lower())
+    total_n = max(1, len(all_items))
+    news_score = int(round(50 + ((bull_n - bear_n) / total_n) * 50))
+    news_score = max(10, min(95, news_score))
+
+    if news_score >= 60:
+        news_stance = "BULLISH MEDIA PULSE"
+    elif news_score <= 40:
+        news_stance = "BEARISH / CAUTIOUS MEDIA PULSE"
+    else:
+        news_stance = "MIXED / TWO-WAY MEDIA PULSE"
+
+    summary = {
+        "live_count": live_count,
+        "bull_count": bull_n,
+        "bear_count": bear_n,
+        "score": news_score,
+        "stance": news_stance,
+        "top_headline": all_items[0]["Headline"] if all_items else "Monitoring global & domestic cues.",
+        "top_source": all_items[0].get("Source", "Live Wire") if all_items else "Live Wire",
+    }
+    return groups, summary
+
+
 def _create_nse_session() -> requests.Session:
     session = requests.Session()
     session.headers.update(
@@ -235,7 +357,7 @@ def _create_nse_session() -> requests.Session:
     return session
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=240, show_spinner=False)
 def fetch_yahoo_quote(symbol: str) -> tuple[float | None, float | None]:
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=2d"
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -255,7 +377,6 @@ def fetch_yahoo_quote(symbol: str) -> tuple[float | None, float | None]:
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_yahoo_ohlc_history(symbol: str, range_str: str = "6mo") -> pd.DataFrame:
-    """Fetches daily OHLC history from Yahoo Finance v8 API (no extra packages needed)."""
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range={range_str}"
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     try:
@@ -278,7 +399,7 @@ def fetch_yahoo_ohlc_history(symbol: str, range_str: str = "6mo") -> pd.DataFram
     return pd.DataFrame()
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=180, show_spinner=False)
 def fetch_live_bitcoin_quote() -> dict:
     url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,inr&include_24hr_change=true"
     try:
@@ -297,7 +418,7 @@ def fetch_live_bitcoin_quote() -> dict:
     return {"price": 46674.00, "pct": -4.49, "inr": 4320162, "live": False}
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=240, show_spinner=False)
 def fetch_all_live_markets() -> list[dict]:
     btc = fetch_live_bitcoin_quote()
     results = []
@@ -360,7 +481,7 @@ def fetch_nse_oi_history(num_trading_days: int = 66, end_date: datetime = None) 
     return df.sort_values(["Date", "Client Type"]).reset_index(drop=True)
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def fetch_nse_option_chain_top_oi(symbol: str = "NIFTY", spot_fallback: float = 25280.40) -> dict:
     session = _create_nse_session()
     url = f"https://www.nseindia.com/api/option-chain-indices?symbol={symbol}"
@@ -486,11 +607,15 @@ def load_from_excel_or_csv(uploaded_file) -> pd.DataFrame:
 # -----------------------------------------------------------------------------
 # 2. ANALYSIS, SENTIMENT FLOW, PLAYBOOK & 3M CORRELATION ENGINE
 # -----------------------------------------------------------------------------
-def derive_channel_sentiments(name: str, pct: float) -> dict:
-    if pct >= 0.45:
+def derive_channel_sentiments(name: str, pct: float, news_score: int = 50) -> dict:
+    # Blend price change with live news sentiment pulse (especially useful on weekends)
+    news_tilt = 0.25 if news_score >= 60 else (-0.25 if news_score <= 40 else 0.0)
+    adj_pct = pct + news_tilt
+
+    if adj_pct >= 0.45:
         overall, badge = "Bullish", "badge-bull"
         retail, news, paper, tv, yt = "Chasing Calls / Buy Dips", "Positive momentum", "ET/Mint: Broad strength", "CNBC/ET: Buy dips", "Breakout long calls"
-    elif pct <= -0.45:
+    elif adj_pct <= -0.45:
         overall, badge = "Bearish", "badge-bear"
         retail, news, paper, tv, yt = "Selling Puts / Long Trap", "Profit booking caution", "BS/Mint: Global drag", "Zee/ET: Sell on rise", "Breakdown warnings"
     else:
@@ -796,7 +921,6 @@ def build_oi_candle_vix_study(df_all: pd.DataFrame, df_nifty: pd.DataFrame, df_v
 
 
 def build_vix_expected_range_tables(spot: float, vix: float) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Calculates Nifty 50 Expected Range by Timeframe and Intraday Volatility SD Bands from India VIX."""
     tf_rows = []
     for name, formula_lbl, divisor in [
         ("Daily (Trading Days)", "VIX / √252", math.sqrt(252)),
@@ -843,7 +967,6 @@ def export_study_to_excel(
     df_vix_tf: pd.DataFrame = None,
     df_vix_sd: pd.DataFrame = None,
 ) -> bytes:
-    """Builds a clean, auto-sized Excel (.xlsx) workbook with 4 sheets for download."""
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         if df_vix_tf is not None and not df_vix_tf.empty:
@@ -871,7 +994,7 @@ def export_study_to_excel(
     return output.getvalue()
 
 
-def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: float) -> tuple[str, str, str, str]:
+def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: float, news_summary: dict) -> tuple[str, str, str, str, str]:
     rows = df_day.set_index("Client Type")
     fii_score = sentiment_score(rows.loc["FII", "Fut_Conclusion"]) + sentiment_score(rows.loc["FII", "Opt_Conclusion"])
     pro_score = sentiment_score(rows.loc["Pro", "Fut_Conclusion"]) + sentiment_score(rows.loc["Pro", "Opt_Conclusion"])
@@ -891,7 +1014,6 @@ def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: 
         f"<b>Retail Clients</b>: <i>{rows.loc['Client', 'Fut_Conclusion']}</i> (contrarian indicator when opposite to FII/Pro)."
     )
 
-    # Daily Nifty 50 Expected Range as per India VIX (VIX / √252)
     daily_pct = india_vix / math.sqrt(252)
     daily_pts = nifty_close * (daily_pct / 100.0)
     sup_1sd = nifty_close - daily_pts
@@ -905,7 +1027,14 @@ def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: 
         f"🟢 <b>Support:</b> {sup_1sd:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {res_1sd:,.2f} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sup_half:,.2f} – {res_half:,.2f}"
     )
-    return headline, css, detail, vix_range_html
+
+    mode_tag = "WEEKEND GLOBAL & NEWS PULSE" if IS_WEEKEND else "LIVE NEWS & MEDIA PULSE"
+    news_strip_html = (
+        f"📰 <b>{mode_tag} ({news_summary['stance']} — {news_summary['score']}/100):</b> "
+        f"Moneycontrol • Bloomberg • Reuters • ET • Dhan • FYERS • TV/YouTube &nbsp;|&nbsp; "
+        f"<i>Latest ({news_summary['top_source']}):</i> {news_summary['top_headline']}"
+    )
+    return headline, css, detail, vix_range_html, news_strip_html
 
 
 def _fmt_k(val: float) -> str:
@@ -1070,18 +1199,6 @@ def build_short_term_daily_view(df_day: pd.DataFrame, nifty_close: float, india_
     return {"headline": st_headline, "css": st_css, "fii": fii_d, "pro": pro_d, "alignment_note": alignment_note, "strategies": st_strategies}
 
 
-def score_custom_headline(headline: str) -> str:
-    bull = bool(re.search(r"(bullish|rally|breakout|surge|buy|inflow|gain|drop in crude|cool|ease|boost|strong)", headline, re.I))
-    bear = bool(re.search(r"(bearish|fall|crash|sell|short|outflow|risk-off|warn|resistance|dip|slump|pressure)", headline, re.I))
-    if bull and not bear:
-        return "Bullish"
-    if bear and not bull:
-        return "Bearish / Cautious"
-    if bull and bear:
-        return "Two-Way / Tactical"
-    return "Neutral / Mixed"
-
-
 # -----------------------------------------------------------------------------
 # 3. TABLE STYLING & CHART HELPERS
 # -----------------------------------------------------------------------------
@@ -1144,7 +1261,6 @@ def make_tug_of_war_chart(df_day: pd.DataFrame) -> go.Figure:
 
 
 def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
-    """Clean, mobile-friendly chart with non-overlapping title & bottom legend."""
     plot_df = df_study.sort_values("Date").tail(30).copy()
     plot_df["Date_Str"] = plot_df["Date"].dt.strftime("%d %b")
 
@@ -1153,45 +1269,14 @@ def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
     neutral_y = [r["Day_Range_Pts"] if not (r["Follow_Verdict"].startswith("✅") or r["Follow_Verdict"].startswith("⚠️")) else None for _, r in plot_df.iterrows()]
 
     fig = go.Figure()
-    fig.add_trace(go.Bar(
-        name="Followed Big Players",
-        x=plot_df["Date_Str"],
-        y=followed_y,
-        marker_color="#10b981",
-        text=[f"{v:.0f}" if v is not None else "" for v in followed_y],
-        textposition="outside",
-    ))
-    fig.add_trace(go.Bar(
-        name="Trap / Reversal",
-        x=plot_df["Date_Str"],
-        y=trap_y,
-        marker_color="#ef4444",
-        text=[f"{v:.0f}" if v is not None else "" for v in trap_y],
-        textposition="outside",
-    ))
-    fig.add_trace(go.Bar(
-        name="Flat / Breakout",
-        x=plot_df["Date_Str"],
-        y=neutral_y,
-        marker_color="#94a3b8",
-        text=[f"{v:.0f}" if v is not None else "" for v in neutral_y],
-        textposition="outside",
-    ))
-    fig.add_trace(go.Scatter(
-        name="India VIX Expected Range",
-        x=plot_df["Date_Str"],
-        y=plot_df["VIX_Exp_Pts"],
-        mode="lines+markers",
-        line=dict(color="#0f172a", width=2.5, dash="dot"),
-        marker=dict(size=6),
-    ))
+    fig.add_trace(go.Bar(name="Followed Big Players", x=plot_df["Date_Str"], y=followed_y, marker_color="#10b981", text=[f"{v:.0f}" if v is not None else "" for v in followed_y], textposition="outside"))
+    fig.add_trace(go.Bar(name="Trap / Reversal", x=plot_df["Date_Str"], y=trap_y, marker_color="#ef4444", text=[f"{v:.0f}" if v is not None else "" for v in trap_y], textposition="outside"))
+    fig.add_trace(go.Bar(name="Flat / Breakout", x=plot_df["Date_Str"], y=neutral_y, marker_color="#94a3b8", text=[f"{v:.0f}" if v is not None else "" for v in neutral_y], textposition="outside"))
+    fig.add_trace(go.Scatter(name="India VIX Expected Range", x=plot_df["Date_Str"], y=plot_df["VIX_Exp_Pts"], mode="lines+markers", line=dict(color="#0f172a", width=2.5, dash="dot"), marker=dict(size=6)))
     fig.update_layout(
         title=dict(text="Nifty Day Candle Range vs. India VIX Expected Range", x=0.0, font=dict(size=15)),
-        barmode="overlay",
-        template="plotly_white",
-        height=390,
-        yaxis_title="Points (High - Low)",
-        xaxis=dict(tickangle=-45),
+        barmode="overlay", template="plotly_white", height=390,
+        yaxis_title="Points (High - Low)", xaxis=dict(tickangle=-45),
         margin=dict(l=20, r=20, t=50, b=95),
         legend=dict(orientation="h", yanchor="top", y=-0.26, xanchor="center", x=0.5),
         hovermode="x unified",
@@ -1207,14 +1292,9 @@ def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.F
         value_name="Correlation (r)",
     )
     fig = px.bar(
-        melted,
-        x="Participant",
-        y="Correlation (r)",
-        color="Metric",
-        barmode="group",
+        melted, x="Participant", y="Correlation (r)", color="Metric", barmode="group",
         title=f"Participant Correlation (r) with Next-Day Nifty — {window_label}",
-        color_discrete_sequence=["#0ea5e9", "#6366f1", "#f59e0b"],
-        text_auto=".2f",
+        color_discrete_sequence=["#0ea5e9", "#6366f1", "#f59e0b"], text_auto=".2f",
     )
     fig.add_hline(y=0, line_width=1.5, line_color="#334155")
     fig.update_layout(
@@ -1226,16 +1306,54 @@ def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.F
 
 
 # -----------------------------------------------------------------------------
-# 4. SESSION STATE, SIDEBAR & DATA LOADING
+# 4. SESSION STATE, SIDEBAR, AUTO-REFRESH ENGINE & DATA LOADING
 # -----------------------------------------------------------------------------
-if "narratives" not in st.session_state:
-    st.session_state["narratives"] = json.loads(json.dumps(DEFAULT_NARRATIVES))
+if "custom_narratives" not in st.session_state:
+    st.session_state["custom_narratives"] = []
 
 with st.sidebar:
     st.title("⚙️ PASR Controls")
-    if st.button("🔄 Refresh All Live Prices & NSE Data", use_container_width=True):
-        st.cache_data.clear()
 
+    # Auto-Refresh Selector (Default: Every 5 Minutes)
+    refresh_label = st.selectbox(
+        "⏱️ Auto-Refresh Interval",
+        options=list(REFRESH_OPTIONS.keys()),
+        index=0,
+    )
+    refresh_sec = REFRESH_OPTIONS[refresh_label]
+
+    if st.button("🔄 Refresh All Live Data & News Now", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+
+    if refresh_sec > 0:
+        components.html(
+            f"""
+            <div style="font-family:sans-serif;font-size:12px;color:#0f172a;background:#e0f2fe;
+                        padding:6px 10px;border-radius:8px;border:1px solid #7dd3fc;text-align:center;">
+                ⏳ Next Auto-Refresh in <b id="pasr-cd">--:--</b>
+            </div>
+            <script>
+                let sec = {refresh_sec};
+                const el = document.getElementById("pasr-cd");
+                function tick() {{
+                    const m = Math.floor(sec / 60);
+                    const s = sec % 60;
+                    el.innerText = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+                    if (sec <= 0) {{
+                        window.parent.location.reload();
+                    }} else {{
+                        sec -= 1;
+                        setTimeout(tick, 1000);
+                    }}
+                }}
+                tick();
+            </script>
+            """,
+            height=42,
+        )
+
+    st.divider()
     oi_window_choice = st.radio(
         "OI & Candle Backtest Window",
         ["3 Months (~65 Sessions)", "1 Month (~22 Sessions)"],
@@ -1253,7 +1371,10 @@ with st.sidebar:
         uploaded = st.file_uploader("Upload Workbook (.xlsm/.xlsx) or NSE CSV", type=["xlsm", "xlsx", "csv"])
         raw_df = load_from_excel_or_csv(uploaded) if uploaded else build_builtin_fallback_df(target_sessions)
 
+# Fetch Live Markets, Live Multi-Source News (24/7 including weekends), Nifty & VIX History
 live_markets = fetch_all_live_markets()
+live_news_groups, news_summary = fetch_live_multi_source_news()
+
 mkt_lookup = {m["Name"]: m for m in live_markets}
 vix_live, _ = fetch_yahoo_quote("^INDIAVIX")
 default_vix = round(vix_live, 2) if vix_live else 12.66
@@ -1284,25 +1405,34 @@ df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df
 
 
 # -----------------------------------------------------------------------------
-# 5. COMPACT BOLD HEADLINE & NEXT-DAY BIAS BANNER (WITH DAILY VIX RANGE)
+# 5. COMPACT BOLD HEADLINE & NEXT-DAY BIAS BANNER (WITH VIX RANGE + LIVE NEWS)
 # -----------------------------------------------------------------------------
+status_pill = (
+    '<span class="badge badge-wknd">🌙 WEEKEND GLOBAL & NEWS MODE</span>'
+    if IS_WEEKEND else
+    '<span class="badge badge-bull">🟢 LIVE AUTO-SYNC ACTIVE</span>'
+)
 st.markdown(
-    '<div class="main-headline">📊 PASR - NSE Participant-Wise OI, Global Macro & Sentiment Terminal</div>',
+    f'<div class="main-headline">📊 PASR - NSE Participant-Wise OI, Global Macro & Sentiment Terminal {status_pill}</div>',
     unsafe_allow_html=True,
 )
 st.caption(
-    f"Session: **{pd.Timestamp(selected_date).strftime('%d %b %Y (%a)')}**  |  "
+    f"Last Synced: **{NOW_IST.strftime('%d %b %Y, %I:%M:%S %p IST')}** ({refresh_label})  |  "
+    f"OI Session: **{pd.Timestamp(selected_date).strftime('%d %b %Y (%a)')}**  |  "
     f"Nifty 50: **{nifty_close_val:,.2f}** • India VIX: **{india_vix_val:.2f}** • "
     f"USD/INR: **₹{mkt_lookup['USD / INR']['Price']:.2f}**"
 )
 
-headline, css_class, detail_html, vix_range_html = build_next_day_verdict(df_today, nifty_close_val, india_vix_val)
+headline, css_class, detail_html, vix_range_html, news_strip_html = build_next_day_verdict(
+    df_today, nifty_close_val, india_vix_val, news_summary
+)
 st.markdown(
     f"""
     <div class="bias-banner {css_class}">
         <div style="font-size: 1.08rem; font-weight: 800; margin-bottom: 4px;">{headline}</div>
         <div style="font-size: 0.9rem; line-height: 1.45;">{detail_html}</div>
         <div class="vix-strip">{vix_range_html}</div>
+        <div class="vix-strip">{news_strip_html}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -1310,7 +1440,7 @@ st.markdown(
 
 
 # -----------------------------------------------------------------------------
-# SECTION 1: LIVE INDICES, COMMODITIES, CRYPTO, FOREX (2+ SQUARE BOXES PER WINDOW)
+# SECTION 1: LIVE INDICES, COMMODITIES, CRYPTO, FOREX (2x2 SQUARE BOXES)
 # -----------------------------------------------------------------------------
 st.markdown(
     '<div class="section-header">1. Live Market Pulse & Multi-Channel Sentiment (Indices, Commodities, Crypto & Forex)</div>',
@@ -1318,12 +1448,11 @@ st.markdown(
 )
 
 def render_market_grid(items: list[dict]):
-    """Renders strict 2-column paired square boxes (flush-left HTML so Markdown never breaks it)."""
     cards_html = []
     for m in items:
-        sent = derive_channel_sentiments(m["Name"], m["Pct"])
+        sent = derive_channel_sentiments(m["Name"], m["Pct"], news_summary["score"])
         pct_cls = "badge-bull" if m["Pct"] >= 0 else "badge-bear"
-        live_tag = "LIVE" if m["Live"] else "REF"
+        live_tag = "24/7 LIVE" if (m["Name"] == "Bitcoin (BTC)" and m["Live"]) else ("LIVE" if m["Live"] else "REF")
         price_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
         card = (
             f'<div class="mkt-card">'
@@ -1353,16 +1482,16 @@ def render_market_grid(items: list[dict]):
 st.markdown("**Indian Indices (Nifty 50 • Sensex | Bank Nifty • Midcap Nifty | Fin Nifty • India VIX)**")
 render_market_grid([m for m in live_markets if m["Group"] == "Indian Indices"])
 
-st.markdown("**Core Commodities & Crypto (Crude Oil, Gold, Silver, Bitcoin)**")
+st.markdown("**Core Commodities & Crypto (Crude Oil • Gold | Silver • Bitcoin 24/7)**")
 render_market_grid([m for m in live_markets if m["Group"] == "Core Macro & Crypto"])
 
-st.markdown("**Rest of Commodities & Forex (WTI, Natural Gas, Copper, USD/INR, DXY, EUR/USD)**")
+st.markdown("**Rest of Commodities & Forex (WTI • Natural Gas | Copper • USD/INR | DXY • EUR/USD)**")
 render_market_grid([m for m in live_markets if m["Group"] == "Commodities & Forex"])
 
 with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News • Newspaper • TV Channel • YouTube)"):
     sent_rows = []
     for m in live_markets:
-        s = derive_channel_sentiments(m["Name"], m["Pct"])
+        s = derive_channel_sentiments(m["Name"], m["Pct"], news_summary["score"])
         sent_rows.append({
             "Index / Asset": m["Name"], "Price": f"{m['Price']:,.2f}", "% Chg": f"{m['Pct']:+.2f}%",
             "Overall": s["Overall"], "Retail Flow": s["Retail"], "News / Websites": s["News/Web"],
@@ -1373,10 +1502,10 @@ with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News
 
 
 # -----------------------------------------------------------------------------
-# SECTION 2: 3M / 1M CORRELATION, EASY MASTER TABLE (WITH OHLC) & EXCEL EXPORT
+# SECTION 2: 3M / 1M CORRELATION, VIX RANGE TABLES, MASTER TABLE & EXCEL EXPORT
 # -----------------------------------------------------------------------------
 st.markdown(
-    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty OHLC & Range Master Table ({oi_window_choice})</div>',
+    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty OHLC & VIX Range Master Table ({oi_window_choice})</div>',
     unsafe_allow_html=True,
 )
 
@@ -1402,7 +1531,6 @@ if not df_study.empty and study_stats:
         hide_index=True,
     )
 
-    # VIX Expected Nifty 50 Range Tables (Timeframe + Intraday SD Bands)
     df_vix_tf, df_vix_sd = build_vix_expected_range_tables(nifty_close_val, india_vix_val)
     st.markdown(f"**🎯 Nifty 50 Expected Range as per India VIX ({india_vix_val:.2f}) — Base Nifty: {nifty_close_val:,.2f}**")
     vt1, vt2 = st.columns(2)
@@ -1735,35 +1863,51 @@ with tab_raw:
 
 
 # -----------------------------------------------------------------------------
-# SECTION 6: STOCK WATCHLIST & MEDIA NARRATIVES
+# SECTION 6: LIVE 24/7 NEWS WIRE (MONEYCONTROL, BLOOMBERG, REUTERS, ET, DHAN, FYERS, TV & YOUTUBE)
 # -----------------------------------------------------------------------------
-st.markdown('<div class="section-header">6. Stock Watchlist & Media Narratives (News, TV, Newspapers & YouTube)</div>', unsafe_allow_html=True)
-
-st.dataframe(pd.DataFrame(DEFAULT_STOCK_WATCHLIST).style.map(style_sentiment, subset=["Sentiment"]), use_container_width=True, hide_index=True)
+st.markdown(
+    '<div class="section-header">6. Live 24/7 News & Sentiment Wire (Moneycontrol, Bloomberg, Reuters, ET, Dhan, FYERS, TV & YouTube)</div>',
+    unsafe_allow_html=True,
+)
+st.caption(
+    f"Live Wire Score: **{news_summary['score']}/100 ({news_summary['stance']})**  •  "
+    f"Bullish Cues: **{news_summary['bull_count']}** | Bearish/Cautious Cues: **{news_summary['bear_count']}**  •  "
+    f"Active 24/7 including weekends for Monday/next-session prep."
+)
 
 n_cols = st.columns(3)
-for idx, group in enumerate(st.session_state["narratives"]):
+for idx, group in enumerate(live_news_groups):
     with n_cols[idx]:
-        st.markdown(f"**{group['Channel']}**")
+        live_lbl = "🟢 LIVE RSS" if group.get("Live") else "⚪ FALLBACK"
+        st.markdown(f"**{group['Channel']}** `{live_lbl}`")
         for item in group["Items"]:
-            st.info(f"**[{item['Scope']} • {item['Sentiment']}]** {item['Headline']}")
+            src_tag = item.get("Source", item.get("Scope", "News"))
+            st.info(f"**[{src_tag} • {item['Sentiment']}]** {item['Headline']}")
+
+if st.session_state["custom_narratives"]:
+    st.markdown("**📌 Your Custom Added Notes / Headlines**")
+    for item in st.session_state["custom_narratives"]:
+        st.success(f"**[{item['Channel']} • {item['Scope']} • {item['Sentiment']}]** {item['Headline']}")
 
 with st.expander("➕ Score & Add Custom Headline / TV Ticker / YouTube Summary"):
     c_ch, c_sc, c_txt = st.columns([1.2, 1, 2.8])
     with c_ch:
-        chosen_ch = st.selectbox("Media Channel", [g["Channel"] for g in st.session_state["narratives"]])
+        chosen_ch = st.selectbox("Media Channel", [g["Channel"] for g in live_news_groups])
     with c_sc:
         chosen_sc = st.selectbox("Market Scope", ["Indian Index", "Indian Stocks", "Crude Oil", "Bitcoin"])
     with c_txt:
-        headline_txt = st.text_input("Headline or Transcript Snippet", placeholder="e.g., ET Now highlights OMC breakout as Brent falls...")
+        headline_txt = st.text_input("Headline or Transcript Snippet", placeholder="e.g., Bloomberg reports crude drop; FYERS highlights Nifty support...")
     if st.button("Analyze & Add Narrative"):
         if headline_txt.strip():
             tag = score_custom_headline(headline_txt)
-            for g in st.session_state["narratives"]:
-                if g["Channel"] == chosen_ch:
-                    g["Items"].insert(0, {"Scope": chosen_sc, "Sentiment": tag, "Headline": headline_txt.strip()})
+            st.session_state["custom_narratives"].insert(
+                0, {"Channel": chosen_ch, "Scope": chosen_sc, "Sentiment": tag, "Headline": headline_txt.strip()}
+            )
             st.success(f"Added narrative with sentiment: {tag}")
             st.rerun()
+
+st.markdown("**📈 Individual NSE Stocks Watchlist**")
+st.dataframe(pd.DataFrame(DEFAULT_STOCK_WATCHLIST).style.map(style_sentiment, subset=["Sentiment"]), use_container_width=True, hide_index=True)
 
 
 # -----------------------------------------------------------------------------
