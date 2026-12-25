@@ -13,10 +13,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 # -----------------------------------------------------------------------------
-# PAGE CONFIGURATION & STYLING
+# PAGE CONFIGURATION & DARK CYBER-TERMINAL STYLING (AS PER GIF)
 # -----------------------------------------------------------------------------
 st.set_page_config(
-    page_title="PASR - NSE Participant-Wise OI, Global Macro & Sentiment Terminal",
+    page_title="PASR - NSE Participant-Wise OI Strategy Dashboard",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -25,86 +25,340 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-        .block-container { padding-top: 1.1rem; padding-bottom: 2rem; }
-        div[data-testid="stMetricValue"] { font-size: 1.25rem; font-weight: 700; }
-        .main-headline {
-            font-size: 1.2rem;
+        /* Core Dark Terminal Theme */
+        .stApp {
+            background-color: #060b16;
+            color: #e2e8f0;
+        }
+        section[data-testid="stSidebar"] {
+            background-color: #0a1122;
+            border-right: 1px solid #1e293b;
+        }
+        section[data-testid="stSidebar"] * {
+            color: #e2e8f0;
+        }
+        .block-container {
+            padding-top: 0.75rem;
+            padding-bottom: 2.2rem;
+            max-width: 1480px;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 1.25rem;
             font-weight: 800;
-            color: #0f172a;
-            letter-spacing: -0.2px;
-            margin-bottom: 0.25rem;
-            line-height: 1.3;
+            color: #f8fafc;
+        }
+        div[data-testid="stMetricLabel"] {
+            color: #94a3b8 !important;
+            font-weight: 600;
+        }
+        div[data-testid="stMetricDelta"] {
+            font-weight: 700;
+        }
+
+        /* Scrolling Top Ticker Bar */
+        .ticker-wrap {
+            width: 100%;
+            overflow: hidden;
+            background: linear-gradient(90deg, #091121 0%, #0d1930 50%, #091121 100%);
+            border: 1px solid #1e293b;
+            border-radius: 8px;
+            padding: 6px 0;
+            margin-bottom: 0.75rem;
+            white-space: nowrap;
+        }
+        .ticker-move {
+            display: inline-block;
+            padding-left: 100%;
+            animation: pasr-ticker 42s linear infinite;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.78rem;
+            color: #cbd5e1;
+        }
+        .ticker-move:hover {
+            animation-play-state: paused;
+        }
+        @keyframes pasr-ticker {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-100%, 0, 0); }
+        }
+        .tk-item { margin-right: 24px; }
+        .tk-sym { color: #f8fafc; font-weight: 700; }
+        .tk-up { color: #34d399; font-weight: 700; }
+        .tk-dn { color: #f87171; font-weight: 700; }
+
+        /* Command-Center Header */
+        .cmd-header {
+            background: linear-gradient(135deg, #0b1326 0%, #101d38 100%);
+            border: 1px solid #1e3a5f;
+            border-radius: 12px;
+            padding: 0.9rem 1.15rem;
+            margin-bottom: 0.85rem;
+            box-shadow: 0 0 22px rgba(6, 182, 212, 0.12);
+        }
+        .main-headline {
+            font-size: 1.32rem;
+            font-weight: 900;
+            color: #38bdf8;
+            letter-spacing: 0.4px;
+            margin-bottom: 0.2rem;
+            line-height: 1.25;
+            text-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+        }
+        .sub-headline {
+            font-size: 0.76rem;
+            color: #94a3b8;
+            letter-spacing: 1.1px;
+            font-weight: 600;
+            text-transform: uppercase;
         }
         .section-header {
-            font-size: 1.08rem; font-weight: 700; margin-top: 1.35rem;
-            margin-bottom: 0.7rem; border-bottom: 2px solid #06b6d4; padding-bottom: 4px;
+            font-size: 1.04rem;
+            font-weight: 800;
+            color: #38bdf8;
+            margin-top: 1.35rem;
+            margin-bottom: 0.7rem;
+            border-bottom: 2px solid #0ea5e9;
+            padding-bottom: 5px;
+            letter-spacing: 0.3px;
         }
+
+        /* Bias Banner & VIX Envelope */
         .bias-banner {
-            padding: 1rem 1.25rem; border-radius: 10px; margin-bottom: 1rem;
-            border-left: 6px solid;
+            padding: 0.95rem 1.15rem;
+            border-radius: 12px;
+            margin-bottom: 1rem;
+            border: 1px solid;
+            border-left-width: 6px;
         }
-        .bias-bullish { background-color: #ecfdf5; border-color: #10b981; color: #065f46; }
-        .bias-bearish { background-color: #fef2f2; border-color: #ef4444; color: #991b1b; }
-        .bias-neutral { background-color: #fffbeb; border-color: #f59e0b; color: #92400e; }
+        .bias-bullish {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 78, 59, 0.22));
+            border-color: #10b981;
+            color: #d1fae5;
+        }
+        .bias-bearish {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(127, 29, 29, 0.22));
+            border-color: #ef4444;
+            color: #fee2e2;
+        }
+        .bias-neutral {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(120, 53, 15, 0.22));
+            border-color: #f59e0b;
+            color: #fef3c7;
+        }
         .vix-strip {
-            margin-top: 8px; padding: 8px 10px; border-radius: 8px;
-            background-color: rgba(255, 255, 255, 0.78);
-            border: 1px solid rgba(15, 23, 42, 0.12);
-            font-size: 0.85rem; line-height: 1.45; color: #0f172a;
+            margin-top: 8px;
+            padding: 8px 11px;
+            border-radius: 8px;
+            background-color: rgba(15, 23, 42, 0.78);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            font-size: 0.84rem;
+            line-height: 1.45;
+            color: #e2e8f0;
         }
-        .p-card {
-            border-radius: 10px; padding: 0.9rem 1rem; border: 1px solid #e5e7eb;
-            background-color: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
-            height: 100%; color: #111827; margin-bottom: 0.6rem;
+        .env-bar {
+            height: 7px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #10b981 0%, #38bdf8 50%, #ef4444 100%);
+            margin: 6px 0 4px 0;
+            position: relative;
         }
-        /* Strict 2-Column Square-Box Grid: Always 2 paired boxes per row */
+
+        /* Telemetry Strip (Signal Throughput, Insider Options, PCR, Retail/Pro Buildup) */
+        .tele-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 1rem;
+        }
+        @media (min-width: 900px) {
+            .tele-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+        }
+        .tele-card {
+            background: linear-gradient(180deg, #0d1629 0%, #09101f 100%);
+            border: 1px solid #1e293b;
+            border-radius: 12px;
+            padding: 0.75rem 0.9rem;
+            color: #e2e8f0;
+        }
+        .tele-title {
+            font-size: 0.7rem;
+            font-weight: 800;
+            color: #38bdf8;
+            letter-spacing: 0.9px;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+        .bar-track {
+            width: 100%;
+            height: 6px;
+            background: #1e293b;
+            border-radius: 999px;
+            overflow: hidden;
+            margin: 4px 0;
+        }
+        .bar-fill-green { height: 100%; background: #10b981; border-radius: 999px; }
+        .bar-fill-red { height: 100%; background: #ef4444; border-radius: 999px; }
+        .bar-fill-cyan { height: 100%; background: #38bdf8; border-radius: 999px; }
+
+        /* Strict 2-Column Square-Box Grid on Mobile, 5-Col Option on Wide Desktop */
         .mkt-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 10px;
-            max-width: 680px;
             margin-bottom: 1rem;
+        }
+        @media (min-width: 1050px) {
+            .mkt-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
         }
         .mkt-card {
             border-radius: 12px;
-            padding: 0.75rem 0.8rem;
-            border: 1px solid #cbd5e1;
-            background-color: #f8fafc;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
-            color: #0f172a;
-            aspect-ratio: 1 / 1;
-            min-height: 155px;
+            padding: 0.78rem 0.85rem;
+            background: linear-gradient(160deg, #0e182d 0%, #091020 100%);
+            border: 1px solid #1e293b;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+            color: #f8fafc;
+            min-height: 162px;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
             box-sizing: border-box;
             overflow: hidden;
         }
-        .badge {
-            display: inline-block; padding: 2px 7px; border-radius: 999px;
-            font-size: 0.7rem; font-weight: 700; letter-spacing: 0.2px;
+        .mkt-card-bull {
+            border-color: rgba(16, 185, 129, 0.65);
+            box-shadow: 0 0 16px rgba(16, 185, 129, 0.14);
         }
-        .badge-bull { background-color: #dcfce7; color: #166534; }
-        .badge-bear { background-color: #fee2e2; color: #991b1b; }
-        .badge-neut { background-color: #f3f4f6; color: #374151; }
-        .badge-cyan { background-color: #cffafe; color: #155e75; }
-        .badge-wknd { background-color: #ede9fe; color: #5b21b6; }
+        .mkt-card-bear {
+            border-color: rgba(239, 68, 68, 0.65);
+            box-shadow: 0 0 16px rgba(239, 68, 68, 0.16);
+        }
+        .mkt-card-neut {
+            border-color: rgba(56, 189, 248, 0.45);
+        }
+
+        /* Participant & Strategy Dark Cards */
+        .p-card {
+            border-radius: 12px;
+            padding: 0.9rem 1rem;
+            border: 1px solid #1e293b;
+            background: linear-gradient(160deg, #0f192f 0%, #0a1120 100%);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+            height: 100%;
+            color: #e2e8f0;
+            margin-bottom: 0.6rem;
+        }
+
+        /* Global Risk & F&O News Alert Rows (From GIF) */
+        .news-panel {
+            background: #0b1324;
+            border: 1px solid #1e293b;
+            border-radius: 12px;
+            padding: 0.85rem 0.95rem;
+            margin-bottom: 0.85rem;
+        }
+        .news-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: #101b33;
+            border: 1px solid #1e293b;
+            margin-bottom: 7px;
+        }
+        .score-pill {
+            min-width: 48px;
+            text-align: center;
+            padding: 3px 6px;
+            border-radius: 6px;
+            font-family: ui-monospace, monospace;
+            font-size: 0.78rem;
+            font-weight: 800;
+        }
+        .score-neg { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }
+        .score-pos { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); }
+        .score-neu { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); }
+        .cat-tag {
+            display: inline-block;
+            font-size: 0.65rem;
+            font-weight: 800;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: rgba(56, 189, 248, 0.16);
+            color: #7dd3fc;
+            margin-bottom: 2px;
+        }
+        .sector-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .sector-pill {
+            padding: 5px 10px;
+            border-radius: 8px;
+            font-size: 0.74rem;
+            font-weight: 800;
+            border: 1px solid;
+            letter-spacing: 0.3px;
+        }
+        .sector-bear { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+        .sector-bull { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+        .sector-neut { background: rgba(148, 163, 184, 0.14); border-color: rgba(148, 163, 184, 0.4); color: #cbd5e1; }
+
+        /* Badges */
+        .badge {
+            display: inline-block;
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.25px;
+        }
+        .badge-bull { background-color: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
+        .badge-bear { background-color: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+        .badge-neut { background-color: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); }
+        .badge-cyan { background-color: rgba(6, 182, 212, 0.2); color: #67e8f9; border: 1px solid rgba(6, 182, 212, 0.45); }
+        .badge-wknd { background-color: rgba(139, 92, 246, 0.25); color: #ddd6fe; border: 1px solid rgba(139, 92, 246, 0.5); }
+
+        /* Strategy Table (Dark Theme) */
         .strategy-table {
-            width: 100%; border-collapse: collapse; margin-top: 0.5rem; margin-bottom: 1rem;
-            background-color: #ffffff; border-radius: 10px; overflow: hidden;
-            box-shadow: 0 1px 4px rgba(0,0,0,0.08); font-size: 0.89rem; color: #111827;
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 0.5rem;
+            margin-bottom: 1rem;
+            background-color: #0b1324;
+            border: 1px solid #1e293b;
+            border-radius: 10px;
+            overflow: hidden;
+            font-size: 0.88rem;
+            color: #e2e8f0;
         }
         .strategy-table th {
-            background-color: #0f172a; color: #f8fafc; text-align: left;
-            padding: 10px 12px; font-weight: 700; font-size: 0.86rem;
+            background-color: #13203b;
+            color: #38bdf8;
+            text-align: left;
+            padding: 10px 12px;
+            font-weight: 800;
+            font-size: 0.84rem;
+            border-bottom: 1px solid #1e3a5f;
         }
         .strategy-table td {
-            padding: 10px 12px; border-bottom: 1px solid #e2e8f0;
-            vertical-align: top; line-height: 1.5; white-space: normal;
+            padding: 10px 12px;
+            border-bottom: 1px solid #1e293b;
+            vertical-align: top;
+            line-height: 1.5;
+            white-space: normal;
         }
         .strategy-table tr:last-child td { border-bottom: none; }
-        .strategy-table tr:nth-child(even) { background-color: #f8fafc; }
-        .strat-name { font-weight: 700; color: #0f172a; }
+        .strategy-table tr:nth-child(even) { background-color: #0f1a31; }
+        .strat-name { font-weight: 800; color: #f8fafc; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -118,7 +372,7 @@ PARTICIPANTS = ["FII", "Pro", "Client", "DII"]
 DISPLAY_NAMES = {"Client": "CLIENTS (Retail)", "DII": "DII", "FII": "FII", "Pro": "PROP (Pro)"}
 SHORT_NAMES = {"Client": "CLIENTS", "DII": "DII", "FII": "FII", "Pro": "PROP"}
 COLOR_MAP = {
-    "CLIENTS": "#3B82F6",
+    "CLIENTS": "#38BDF8",
     "FII": "#EF4444",
     "PROP": "#F59E0B",
     "DII": "#10B981",
@@ -136,7 +390,7 @@ REFRESH_OPTIONS = {
 
 
 # -----------------------------------------------------------------------------
-# 0. FALLBACK DATA & SENTIMENT TEMPLATES
+# 0. FALLBACK DATA, MARKET UNIVERSE & F&O STOCK INTELLIGENCE LIST
 # -----------------------------------------------------------------------------
 def build_builtin_fallback_df(num_days: int = 66) -> pd.DataFrame:
     """Verified multi-session NSE Participant-Wise OI fallback when offline."""
@@ -174,94 +428,154 @@ def build_builtin_fallback_df(num_days: int = 66) -> pd.DataFrame:
 
 
 MARKET_UNIVERSE = [
-    {"Group": "Indian Indices", "Name": "Nifty 50", "Symbol": "^NSEI", "Unit": "pts", "Fallback": 25280.40, "FallbackPct": 0.42},
-    {"Group": "Indian Indices", "Name": "Sensex", "Symbol": "^BSESN", "Unit": "pts", "Fallback": 84512.30, "FallbackPct": 0.38},
-    {"Group": "Indian Indices", "Name": "Bank Nifty", "Symbol": "^NSEBANK", "Unit": "pts", "Fallback": 58420.15, "FallbackPct": 0.51},
-    {"Group": "Indian Indices", "Name": "Midcap Nifty", "Symbol": "NIFTY_MID_SELECT.NS", "Unit": "pts", "Fallback": 13415.80, "FallbackPct": 0.64},
-    {"Group": "Indian Indices", "Name": "Fin Nifty", "Symbol": "NIFTY_FIN_SERVICE.NS", "Unit": "pts", "Fallback": 27180.40, "FallbackPct": 0.47},
+    # Indian Indices (6 items -> 3 neat pairs on mobile)
+    {"Group": "Indian Indices", "Name": "Nifty 50", "Symbol": "^NSEI", "Unit": "pts", "Fallback": 25280.40, "FallbackPct": -0.96},
+    {"Group": "Indian Indices", "Name": "Sensex", "Symbol": "^BSESN", "Unit": "pts", "Fallback": 82179.20, "FallbackPct": -0.95},
+    {"Group": "Indian Indices", "Name": "Bank Nifty", "Symbol": "^NSEBANK", "Unit": "pts", "Fallback": 52977.10, "FallbackPct": -0.02},
+    {"Group": "Indian Indices", "Name": "Midcap Nifty", "Symbol": "NIFTY_MID_SELECT.NS", "Unit": "pts", "Fallback": 13415.80, "FallbackPct": 0.44},
+    {"Group": "Indian Indices", "Name": "Fin Nifty", "Symbol": "NIFTY_FIN_SERVICE.NS", "Unit": "pts", "Fallback": 27180.40, "FallbackPct": 0.27},
     {"Group": "Indian Indices", "Name": "India VIX", "Symbol": "^INDIAVIX", "Unit": "%", "Fallback": 12.66, "FallbackPct": -3.19},
-    {"Group": "Core Macro & Crypto", "Name": "Crude Oil (Brent)", "Symbol": "BZ=F", "Unit": "$/bbl", "Fallback": 88.35, "FallbackPct": -2.03},
-    {"Group": "Core Macro & Crypto", "Name": "Gold Spot", "Symbol": "GC=F", "Unit": "$/oz", "Fallback": 3667.52, "FallbackPct": -2.09},
-    {"Group": "Core Macro & Crypto", "Name": "Silver Spot", "Symbol": "SI=F", "Unit": "$/oz", "Fallback": 42.81, "FallbackPct": -0.70},
-    {"Group": "Core Macro & Crypto", "Name": "Bitcoin (BTC)", "Symbol": "COINGECKO_BTC", "Unit": "$/BTC", "Fallback": 46674.00, "FallbackPct": -4.49},
-    {"Group": "Commodities & Forex", "Name": "WTI Crude Oil", "Symbol": "CL=F", "Unit": "$/bbl", "Fallback": 80.10, "FallbackPct": -2.21},
-    {"Group": "Commodities & Forex", "Name": "Natural Gas", "Symbol": "NG=F", "Unit": "$/MMBtu", "Fallback": 3.42, "FallbackPct": 1.18},
-    {"Group": "Commodities & Forex", "Name": "Copper", "Symbol": "HG=F", "Unit": "$/lb", "Fallback": 4.38, "FallbackPct": 0.55},
-    {"Group": "Commodities & Forex", "Name": "USD / INR", "Symbol": "INR=X", "Unit": "₹", "Fallback": 92.95, "FallbackPct": 0.12},
-    {"Group": "Commodities & Forex", "Name": "Dollar Index (DXY)", "Symbol": "DX-Y.NYB", "Unit": "pts", "Fallback": 106.45, "FallbackPct": 0.28},
-    {"Group": "Commodities & Forex", "Name": "EUR / USD", "Symbol": "EURUSD=X", "Unit": "$", "Fallback": 1.0520, "FallbackPct": -0.19},
+    # Core Macro & Crypto (4 items -> 2 neat pairs)
+    {"Group": "Core Macro & Crypto", "Name": "Crude Oil (Brent)", "Symbol": "BZ=F", "Unit": "$/bbl", "Fallback": 90.80, "FallbackPct": 0.17},
+    {"Group": "Core Macro & Crypto", "Name": "Gold Spot", "Symbol": "GC=F", "Unit": "$/oz", "Fallback": 3646.70, "FallbackPct": 0.78},
+    {"Group": "Core Macro & Crypto", "Name": "Silver Spot", "Symbol": "SI=F", "Unit": "$/oz", "Fallback": 42.42, "FallbackPct": 2.32},
+    {"Group": "Core Macro & Crypto", "Name": "Bitcoin (BTC)", "Symbol": "COINGECKO_BTC", "Unit": "$/BTC", "Fallback": 50370.67, "FallbackPct": 2.41},
+    # Global Equities, Commodities & Forex (8 items -> 4 neat pairs)
+    {"Group": "Global & Forex", "Name": "Nasdaq 100", "Symbol": "^IXIC", "Unit": "pts", "Fallback": 25187.15, "FallbackPct": 0.63},
+    {"Group": "Global & Forex", "Name": "Dow Jones (DJI)", "Symbol": "^DJI", "Unit": "pts", "Fallback": 50539.15, "FallbackPct": 0.86},
+    {"Group": "Global & Forex", "Name": "S&P 500", "Symbol": "^GSPC", "Unit": "pts", "Fallback": 7430.93, "FallbackPct": 0.71},
+    {"Group": "Global & Forex", "Name": "WTI Crude Oil", "Symbol": "CL=F", "Unit": "$/bbl", "Fallback": 80.93, "FallbackPct": -0.44},
+    {"Group": "Global & Forex", "Name": "USD / INR", "Symbol": "INR=X", "Unit": "₹", "Fallback": 92.93, "FallbackPct": 0.09},
+    {"Group": "Global & Forex", "Name": "US VIX", "Symbol": "^VIX", "Unit": "%", "Fallback": 14.82, "FallbackPct": 0.00},
+    {"Group": "Global & Forex", "Name": "Dollar Index (DXY)", "Symbol": "DX-Y.NYB", "Unit": "pts", "Fallback": 106.45, "FallbackPct": 0.28},
+    {"Group": "Global & Forex", "Name": "EUR / USD", "Symbol": "EURUSD=X", "Unit": "$", "Fallback": 1.0520, "FallbackPct": -0.19},
 ]
 
-DEFAULT_STOCK_WATCHLIST = [
-    {"Symbol": "RELIANCE", "Sector": "Energy / Telecom", "Sentiment": "Bullish", "Score": 68, "Source": "Moneycontrol / ET Now", "Catalyst": "Softer crude improves O2C GRM outlook; institutional accumulation on dips."},
-    {"Symbol": "HDFCBANK", "Sector": "Private Banking", "Sentiment": "Mildly Bullish", "Score": 61, "Source": "CNBC-TV18 / Mint", "Catalyst": "DII steady buying cushioning FII index hedging; key Bank Nifty anchor."},
-    {"Symbol": "BPCL / HPCL", "Sector": "OMCs", "Sentiment": "Strong Bullish", "Score": 79, "Source": "Zee Business / Web", "Catalyst": "Crude drop expands marketing margins sharply."},
-    {"Symbol": "INDIGO", "Sector": "Aviation", "Sentiment": "Bullish", "Score": 74, "Source": "YouTube Analysts", "Catalyst": "Lower ATF fuel cost expectations & strong load factors."},
-    {"Symbol": "INFY / TCS", "Sector": "IT Services", "Sentiment": "Neutral / Hedged", "Score": 52, "Source": "Financial Portals", "Catalyst": "Firm USD/INR supports margins, offset by cautious US tech spend."},
-    {"Symbol": "TATAMOTORS", "Sector": "Auto / EV", "Sentiment": "Cautious", "Score": 41, "Source": "ET Markets / YouTube", "Catalyst": "Global EV demand softness & FII futures hedging pressure."},
+# F&O Stocks tracked for Detailed News & Sentiment Watch (matching GIF + key Nifty F&O heavyweights)
+FNO_WATCH_CONFIG = [
+    {"Symbol": "SBILIFE", "Sector": "INSURANCE", "Query": '"SBI Life" OR SBILIFE stock news', "FallbackTag": "Cyber Incident Alert"},
+    {"Symbol": "BHARATFORG", "Sector": "DEFENCE / AUTO", "Query": '"Bharat Forge" OR BHARATFORG stock news', "FallbackTag": "Defense Order Wins"},
+    {"Symbol": "MARUTI", "Sector": "AUTOMOTIVE", "Query": '"Maruti Suzuki" stock OR production news', "FallbackTag": "Production / Vendor Update"},
+    {"Symbol": "YESBANK", "Sector": "BANKING", "Query": '"Yes Bank" stock OR stake news', "FallbackTag": "Strategic Stake / Funding"},
+    {"Symbol": "RELIANCE", "Sector": "ENERGY", "Query": '"Reliance Industries" stock OR O2C OR Jio news', "FallbackTag": "Energy & Telecom Flow"},
+    {"Symbol": "HDFCBANK", "Sector": "BANKING", "Query": '"HDFC Bank" stock OR FII news', "FallbackTag": "Bank Nifty Anchor"},
+    {"Symbol": "NTPC", "Sector": "POWER", "Query": 'NTPC OR "Tata Power" stock news', "FallbackTag": "Power Sector Momentum"},
+    {"Symbol": "BHARTIARTL", "Sector": "TELECOM", "Query": '"Bharti Airtel" stock news', "FallbackTag": "Telecom Tariff & ARPU"},
 ]
 
-DEFAULT_NARRATIVES = [
-    {
-        "Channel": "Moneycontrol, ET & Mint (Indian Markets)",
-        "Items": [
-            {"Scope": "Indian Index", "Sentiment": "Cautious", "Headline": "FIIs add short index calls even as DII cash inflows cushion downside dips.", "Source": "Moneycontrol"},
-            {"Scope": "Crude Oil", "Sentiment": "Bullish", "Headline": "Brent crude retreats on ample supply, easing India CAD & inflation concerns.", "Source": "Economic Times"},
-        ],
-    },
-    {
-        "Channel": "Bloomberg & Reuters (Global Macro & Commodities)",
-        "Items": [
-            {"Scope": "Global Macro", "Sentiment": "Neutral / Mixed", "Headline": "Global equities await US yield direction as crude & gold consolidate.", "Source": "Bloomberg"},
-            {"Scope": "Bitcoin", "Sentiment": "Bearish / Cautious", "Headline": "Bitcoin weekend volatility tracks global liquidity and US dollar strength.", "Source": "Reuters"},
-        ],
-    },
-    {
-        "Channel": "Dhan, FYERS, TV Channels & YouTube Influencers",
-        "Items": [
-            {"Scope": "Indian Index", "Sentiment": "Two-Way / Tactical", "Headline": "FYERS & Dhan option desks highlight heavy Call writing at overhead resistance.", "Source": "FYERS / Dhan"},
-            {"Scope": "Indian Stocks", "Sentiment": "Bullish", "Headline": "CNBC-TV18, ET Now & YouTube analysts favor OMCs, Aviation & Private Banks.", "Source": "TV / YouTube"},
-        ],
-    },
+FALLBACK_GLOBAL_ALERTS = [
+    {"Score": -0.86, "Category": "MARITIME RISK", "Headline": "Fire breaks out on oil tankers near Strait of Hormuz amid heightened naval alerts", "Source": "Reuters / Maritime Wire", "Age": "1.8h ago"},
+    {"Score": -0.78, "Category": "GEOPOLITICS", "Headline": "Global markets monitor ceasefire tensions and energy transit risks in Middle East & Eastern Europe", "Source": "Bloomberg", "Age": "2.0h ago"},
+    {"Score": -0.53, "Category": "ENERGY SECURITY", "Headline": "Crude oil volatility spikes on supply-route disruption fears; Indian OMC & paint stocks in focus", "Source": "Reuters", "Age": "2.4h ago"},
+    {"Score": 0.42, "Category": "US MARKETS", "Headline": "US tech and Dow futures stabilize as traders weigh Federal Reserve rate path", "Source": "Bloomberg", "Age": "3.1h ago"},
+    {"Score": -0.45, "Category": "INDIAN MARKETS", "Headline": "FIIs remain net cautious in index derivatives while DII cash flows cushion domestic dips", "Source": "Moneycontrol / ET", "Age": "3.5h ago"},
 ]
+
+FALLBACK_FNO_NEWS = {
+    "SBILIFE": [
+        {"Score": -0.94, "Headline": "SBI Life & public sector banks flag suspected cyber security incident; review underway", "Source": "Financial Express", "Age": "4h ago"},
+        {"Score": -0.82, "Headline": "Insurance counters face sentiment overhang after digital security alerts", "Source": "Mint", "Age": "6h ago"},
+    ],
+    "BHARATFORG": [
+        {"Score": 0.91, "Headline": "Bharat Forge-led consortium emerges L1 bidder for indigenous defense & aerospace program", "Source": "NDTV Profit", "Age": "5h ago"},
+        {"Score": 0.72, "Headline": "Bharat Forge secures major export order book momentum in defense artillery", "Source": "Economic Times", "Age": "8h ago"},
+    ],
+    "MARUTI": [
+        {"Score": -0.84, "Headline": "Maruti Suzuki flags short-term production impact following fire at component supplier plant", "Source": "Livemint", "Age": "5h ago"},
+        {"Score": -0.62, "Headline": "Auto stocks track vendor supply-chain updates in Manesar cluster", "Source": "ET Auto", "Age": "7h ago"},
+    ],
+    "YESBANK": [
+        {"Score": 0.78, "Headline": "Yes Bank attracts global investment group interest for strategic stake expansion", "Source": "Business Standard", "Age": "6h ago"},
+    ],
+    "RELIANCE": [
+        {"Score": 0.58, "Headline": "Reliance O2C refining margins and Jio subscriber additions support institutional buying", "Source": "Moneycontrol", "Age": "4h ago"},
+    ],
+    "HDFCBANK": [
+        {"Score": 0.45, "Headline": "DII steady inflows cushion private banking heavyweights near Bank Nifty support", "Source": "CNBC-TV18", "Age": "5h ago"},
+    ],
+    "NTPC": [
+        {"Score": 0.64, "Headline": "Power utilities NTPC & Tata Power gain on renewable capacity expansion plans", "Source": "ET Now", "Age": "6h ago"},
+    ],
+    "BHARTIARTL": [
+        {"Score": 0.52, "Headline": "Bharti Airtel maintains steady ARPU growth outlook amid strong 5G traction", "Source": "Mint", "Age": "7h ago"},
+    ],
+}
 
 
 # -----------------------------------------------------------------------------
-# 1. LIVE DATA FETCHERS (NEWS RSS, YAHOO FINANCE, COINGECKO, NSE OI, OPTION CHAIN, CASH)
+# 1. LIVE SENTIMENT SCORER & MULTI-SOURCE RSS FETCHERS (24/7 INCLUDING WEEKENDS)
 # -----------------------------------------------------------------------------
-def score_custom_headline(headline: str) -> str:
-    bull = bool(re.search(r"(bullish|rally|breakout|surge|buy|inflow|gain|drop in crude|cool|ease|boost|strong|high|jump|soar|recover|up\b|positive)", headline, re.I))
-    bear = bool(re.search(r"(bearish|fall|crash|sell|short|outflow|risk-off|warn|resistance|dip|slump|pressure|drop|slide|tumble|down\b|fear|weak|cut)", headline, re.I))
-    if bull and not bear:
-        return "Bullish"
-    if bear and not bull:
-        return "Bearish / Cautious"
-    if bull and bear:
-        return "Two-Way / Tactical"
-    return "Neutral / Mixed"
+BULL_WORDS = re.compile(
+    r"\b(bullish|rally|breakout|surge|surges|buy|inflow|inflows|gain|gains|cool|ease|boost|strong|high|jump|jumps|soar|recover|recovery|positive|wins|win|l1|order|stake|expansion|growth|upgrade|profit|record|outperform|up)\b",
+    re.I,
+)
+BEAR_WORDS = re.compile(
+    r"\b(bearish|fall|falls|crash|sell|short|outflow|outflows|risk|risk-off|warn|warning|resistance|dip|slump|pressure|drop|drops|slide|tumble|fear|weak|cut|cyber|cyberattack|attack|attacks|suspends|halts|fire|explosion|explode|explodes|mines|war|killed|breach|violation|violations|drones|impact|loss|downgrade|down|incident)\b",
+    re.I,
+)
 
 
-def _fetch_google_news_rss(query: str, max_items: int = 4) -> list[dict]:
-    """Fetches live headlines from Google News RSS (works 24/7 including weekends)."""
+def score_headline_numeric(headline: str) -> tuple[float, str]:
+    """Returns a granular sentiment score in [-0.98, +0.98] and a readable label."""
+    b_hits = len(BULL_WORDS.findall(headline))
+    s_hits = len(BEAR_WORDS.findall(headline))
+    if b_hits == 0 and s_hits == 0:
+        return 0.00, "Neutral / Mixed"
+    raw = (b_hits - s_hits) / max(1, b_hits + s_hits)
+    # Scale intensity slightly by hit count
+    intensity = min(0.96, abs(raw) * (0.68 + 0.12 * min(3, max(b_hits, s_hits))))
+    val = round(intensity if raw > 0 else -intensity, 2)
+    if val >= 0.45:
+        return val, "Bullish"
+    if val <= -0.45:
+        return val, "Bearish / Risk"
+    if val > 0.10:
+        return val, "Mild Bullish"
+    if val < -0.10:
+        return val, "Cautious"
+    return 0.00, "Two-Way / Mixed"
+
+
+def classify_news_category(headline: str) -> str:
+    h = headline.lower()
+    if any(k in h for k in ("hormuz", "tanker", "sea mine", "naval", "shipping", "red sea")):
+        return "MARITIME RISK"
+    if any(k in h for k in ("ukraine", "russia", "gaza", "israel", "iran", "ceasefire", "drone", "missile", "war")):
+        return "GEOPOLITICS"
+    if any(k in h for k in ("crude", "oil", "opec", "gas", "brent", "energy")):
+        return "ENERGY SECURITY"
+    if any(k in h for k in ("cyber", "bank", "rbi", "fed", "rate", "inflation", "yield")):
+        return "MACRO / BANKING"
+    if any(k in h for k in ("bitcoin", "crypto", "btc")):
+        return "CRYPTO 24/7"
+    if any(k in h for k in ("nifty", "sensex", "fii", "dii", "sebi", "nse")):
+        return "INDIAN MARKETS"
+    return "GLOBAL MARKETS"
+
+
+def _fetch_google_news_rss(query: str, max_items: int = 5) -> list[dict]:
     url = f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=en-IN&gl=IN&ceid=IN:en"
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     items = []
     try:
-        resp = requests.get(url, headers=headers, timeout=6)
+        resp = requests.get(url, headers=headers, timeout=5)
         if resp.status_code == 200 and "<item>" in resp.text:
             root = ET.fromstring(resp.content)
             for item in root.findall(".//item")[:max_items]:
                 title = (item.findtext("title") or "").strip()
                 pub = (item.findtext("pubDate") or "").strip()
                 src_el = item.find("source")
-                source_name = src_el.text.strip() if src_el is not None and src_el.text else "Market News"
+                source_name = src_el.text.strip() if src_el is not None and src_el.text else "Market Wire"
                 clean_title = re.sub(r"\s+-\s+[^-]+$", "", title).strip()
                 if clean_title:
+                    sc, lbl = score_headline_numeric(clean_title)
                     items.append({
                         "Headline": clean_title,
                         "Source": source_name,
-                        "Published": pub[:16],
-                        "Sentiment": score_custom_headline(clean_title),
+                        "Age": pub[:16] if pub else "Live",
+                        "Score": sc,
+                        "Sentiment": lbl,
+                        "Category": classify_news_category(clean_title),
                     })
     except Exception:
         pass
@@ -269,71 +583,103 @@ def _fetch_google_news_rss(query: str, max_items: int = 4) -> list[dict]:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_live_multi_source_news() -> tuple[list[dict], dict]:
-    """
-    Fetches live 24/7 news (including weekends) from Moneycontrol, ET, Mint,
-    Bloomberg, Reuters, CNBC-TV18, ET Now, Zee Business, Dhan, FYERS & YouTube.
-    """
-    queries = [
-        (
-            "Moneycontrol, ET & Mint (Indian Markets)",
-            "Indian Index",
-            '(Nifty OR Sensex OR "Bank Nifty" OR FII OR DII) (site:moneycontrol.com OR site:economictimes.indiatimes.com OR site:livemint.com)',
-        ),
-        (
-            "Bloomberg & Reuters (Global Macro & Commodities)",
-            "Global Macro",
-            '("Crude Oil" OR Gold OR Silver OR Bitcoin OR "US Fed" OR "Indian stocks") (site:bloomberg.com OR site:reuters.com)',
-        ),
-        (
-            "Dhan, FYERS, TV Channels & YouTube Influencers",
-            "Brokers / TV / YT",
-            '(Nifty OR "Bank Nifty" OR "Option Chain" OR FII) (Dhan OR FYERS OR "CNBC TV18" OR "ET Now" OR "Zee Business" OR YouTube)',
-        ),
-    ]
+def fetch_global_risk_intelligence() -> tuple[list[dict], dict]:
+    """Fetches detailed global macro, geopolitical, maritime & Indian market news alerts."""
+    q_geo = '("Strait of Hormuz" OR "crude oil" OR ceasefire OR geopolitics OR "US Fed" OR "Indian stocks") (Reuters OR Bloomberg OR WION OR Moneycontrol OR "Economic Times")'
+    q_ind = '(Nifty OR Sensex OR "Bank Nifty" OR FII OR DII OR "cyber attack" OR RBI) (Moneycontrol OR "Economic Times" OR Mint OR Dhan OR FYERS OR "CNBC TV18")'
 
-    groups = []
-    all_items = []
-    live_count = 0
+    alerts = _fetch_google_news_rss(q_geo, max_items=6) + _fetch_google_news_rss(q_ind, max_items=6)
+    seen = set()
+    deduped = []
+    for a in alerts:
+        key = a["Headline"][:55].lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(a)
 
-    for channel_name, scope_lbl, q in queries:
-        fetched = _fetch_google_news_rss(q, max_items=4)
-        if fetched:
-            live_count += len(fetched)
-            for it in fetched:
-                it["Scope"] = scope_lbl
-            groups.append({"Channel": channel_name, "Items": fetched, "Live": True})
-            all_items.extend(fetched)
-        else:
-            fallback = next((g for g in DEFAULT_NARRATIVES if g["Channel"] == channel_name), DEFAULT_NARRATIVES[0])
-            groups.append({"Channel": channel_name, "Items": fallback["Items"], "Live": False})
-            all_items.extend(fallback["Items"])
+    live_flag = len(deduped) > 0
+    if not deduped:
+        deduped = [dict(x, Sentiment=score_headline_numeric(x["Headline"])[1]) for x in FALLBACK_GLOBAL_ALERTS]
 
-    bull_n = sum(1 for x in all_items if "bullish" in x["Sentiment"].lower())
-    bear_n = sum(1 for x in all_items if "bearish" in x["Sentiment"].lower() or "cautious" in x["Sentiment"].lower())
-    total_n = max(1, len(all_items))
-    news_score = int(round(50 + ((bull_n - bear_n) / total_n) * 50))
-    news_score = max(10, min(95, news_score))
-
-    if news_score >= 60:
-        news_stance = "BULLISH MEDIA PULSE"
-    elif news_score <= 40:
-        news_stance = "BEARISH / CAUTIOUS MEDIA PULSE"
+    avg_score = round(sum(x["Score"] for x in deduped) / max(1, len(deduped)), 2)
+    if avg_score <= -0.40:
+        risk_lbl = "Severe Risk / Bearish"
+    elif avg_score <= -0.12:
+        risk_lbl = "Elevated Caution"
+    elif avg_score >= 0.30:
+        risk_lbl = "Risk-On / Bullish"
     else:
-        news_stance = "MIXED / TWO-WAY MEDIA PULSE"
+        risk_lbl = "Mixed / Watchful"
+
+    bull_n = sum(1 for x in deduped if x["Score"] > 0.1)
+    bear_n = sum(1 for x in deduped if x["Score"] < -0.1)
+    media_100 = int(max(10, min(95, round(50 + avg_score * 50))))
 
     summary = {
-        "live_count": live_count,
+        "live": live_flag,
+        "count": len(deduped),
+        "avg_score": avg_score,
+        "risk_label": risk_lbl,
         "bull_count": bull_n,
         "bear_count": bear_n,
-        "score": news_score,
-        "stance": news_stance,
-        "top_headline": all_items[0]["Headline"] if all_items else "Monitoring global & domestic cues.",
-        "top_source": all_items[0].get("Source", "Live Wire") if all_items else "Live Wire",
+        "score_100": media_100,
+        "top_headline": deduped[0]["Headline"],
+        "top_source": deduped[0]["Source"],
     }
-    return groups, summary
+    return deduped[:10], summary
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_fno_stock_intelligence() -> tuple[list[dict], dict]:
+    """Fetches detailed live headlines per F&O stock and aggregates sector sentiment (-10 to +10)."""
+    stock_cards = []
+    sector_buckets: dict[str, list[float]] = {}
+
+    for cfg in FNO_WATCH_CONFIG:
+        sym = cfg["Symbol"]
+        sec = cfg["Sector"]
+        live_items = _fetch_google_news_rss(cfg["Query"], max_items=4)
+        is_live = len(live_items) > 0
+        items = live_items if is_live else FALLBACK_FNO_NEWS.get(sym, [])
+
+        avg_unit = sum(i["Score"] for i in items) / max(1, len(items)) if items else 0.0
+        score_10 = round(max(-10.0, min(10.0, avg_unit * 10.5)), 1)
+
+        if score_10 >= 6.0:
+            lbl, cls = "EXTREMELY BULLISH", "badge-bull"
+        elif score_10 >= 2.0:
+            lbl, cls = "BULLISH", "badge-bull"
+        elif score_10 <= -6.0:
+            lbl, cls = "EXTREMELY BEARISH", "badge-bear"
+        elif score_10 <= -2.0:
+            lbl, cls = "BEARISH", "badge-bear"
+        else:
+            lbl, cls = "NEUTRAL", "badge-neut"
+
+        sector_buckets.setdefault(sec, []).append(score_10)
+        stock_cards.append({
+            "Symbol": sym,
+            "Sector": sec,
+            "Score10": score_10,
+            "Label": lbl,
+            "Badge": cls,
+            "Tag": cfg["FallbackTag"],
+            "Live": is_live,
+            "Headlines": items,
+        })
+
+    # Sort by highest absolute impact first (most extreme bearish/bullish at top like the GIF)
+    stock_cards.sort(key=lambda x: abs(x["Score10"]), reverse=True)
+    sector_scores = {
+        sec: round(sum(vals) / len(vals), 1)
+        for sec, vals in sector_buckets.items()
+    }
+    return stock_cards, sector_scores
+
+
+# -----------------------------------------------------------------------------
+# 2. LIVE MARKET, NSE OI, OPTION CHAIN & FII/DII CASH FETCHERS
+# -----------------------------------------------------------------------------
 def _create_nse_session() -> requests.Session:
     session = requests.Session()
     session.headers.update(
@@ -407,13 +753,13 @@ def fetch_live_bitcoin_quote() -> dict:
             if "usd" in btc:
                 return {
                     "price": round(float(btc["usd"]), 2),
-                    "pct": round(float(btc.get("usd_24h_change", -4.49)), 2),
-                    "inr": round(float(btc.get("inr", btc["usd"] * 92.95))),
+                    "pct": round(float(btc.get("usd_24h_change", 2.41)), 2),
+                    "inr": round(float(btc.get("inr", btc["usd"] * 92.93))),
                     "live": True,
                 }
     except requests.RequestException:
         pass
-    return {"price": 46674.00, "pct": -4.49, "inr": 4320162, "live": False}
+    return {"price": 50370.67, "pct": 2.41, "inr": 4680946, "live": False}
 
 
 @st.cache_data(ttl=240, show_spinner=False)
@@ -532,7 +878,7 @@ def fetch_nse_option_chain_top_oi(symbol: str = "NIFTY", spot_fallback: float = 
     ])
     return {
         "live": False, "symbol": symbol, "expiry": "Nearest Weekly/Monthly (Est.)",
-        "spot": spot_fallback, "pcr": 0.94, "tot_ce_oi": 1845000, "tot_pe_oi": 1734000,
+        "spot": spot_fallback, "pcr": 1.11, "tot_ce_oi": 1845000, "tot_pe_oi": 2048000,
         "top_ce": df_ce, "top_pe": df_pe,
     }
 
@@ -566,8 +912,8 @@ def fetch_fii_dii_cash_flow() -> dict:
 
     return {
         "live": False, "date": "Latest EOD (Fallback)",
-        "fii_buy": 16420.50, "fii_sell": 12294.20, "fii_net": 4126.30,
-        "dii_buy": 13890.10, "dii_sell": 11740.40, "dii_net": 2149.70,
+        "fii_buy": 14120.50, "fii_sell": 15975.65, "fii_net": -1855.15,
+        "dii_buy": 13890.10, "dii_sell": 11678.90, "dii_net": 2211.20,
     }
 
 
@@ -603,36 +949,67 @@ def load_from_excel_or_csv(uploaded_file) -> pd.DataFrame:
 
 
 # -----------------------------------------------------------------------------
-# 2. ANALYSIS, SENTIMENT FLOW, PLAYBOOK & 3M CORRELATION ENGINE
+# 3. ANALYTICAL ENGINES, SPARKLINES, CORRELATION & PLAYBOOK
 # -----------------------------------------------------------------------------
-def derive_channel_sentiments(name: str, pct: float, news_score: int = 50) -> dict:
-    news_tilt = 0.25 if news_score >= 60 else (-0.25 if news_score <= 40 else 0.0)
-    adj_pct = pct + news_tilt
-
-    if adj_pct >= 0.45:
-        overall, badge = "Bullish", "badge-bull"
-        retail, news, paper, tv, yt = "Chasing Calls / Buy Dips", "Positive momentum", "ET/Mint: Broad strength", "CNBC/ET: Buy dips", "Breakout long calls"
-    elif adj_pct <= -0.45:
-        overall, badge = "Bearish", "badge-bear"
-        retail, news, paper, tv, yt = "Selling Puts / Long Trap", "Profit booking caution", "BS/Mint: Global drag", "Zee/ET: Sell on rise", "Breakdown warnings"
+def make_sparkline_svg(score_10: float) -> str:
+    """Generates a glowing mini trendline SVG matching the GIF cards."""
+    if score_10 >= 2.0:
+        color = "#10b981"
+        pts = "4,24 22,19 40,21 58,13 76,15 94,7 116,4"
+    elif score_10 <= -2.0:
+        color = "#ef4444"
+        pts = "4,6 22,10 40,8 58,16 76,14 94,22 116,25"
     else:
-        overall, badge = "Range", "badge-neut"
+        color = "#38bdf8"
+        pts = "4,15 22,12 40,18 58,14 76,17 94,13 116,15"
+    return (
+        f'<svg width="100%" height="28" viewBox="0 0 120 28" preserveAspectRatio="none">'
+        f'<polyline fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" '
+        f'stroke-linejoin="round" points="{pts}" />'
+        f'</svg>'
+    )
+
+
+def derive_channel_sentiments(name: str, pct: float, global_avg_score: float = 0.0) -> dict:
+    # Score on a -10 to +10 scale like the GIF
+    base_score = max(-8.0, min(8.0, pct * 4.5))
+    news_adj = global_avg_score * 2.5 if any(k in name for k in ("Nifty", "Sensex", "Bank")) else global_avg_score * 1.2
+    score_10 = round(max(-10.0, min(10.0, base_score + news_adj)), 1)
+
+    if "VIX" in name:
+        score_10 = round(max(-10.0, min(10.0, -pct * 2.2)), 1)
+
+    if score_10 >= 5.5:
+        overall, badge, card_cls = "EXTREMELY BULLISH", "badge-bull", "mkt-card-bull"
+        retail, news, paper, tv, yt = "Chasing Calls / Buy Dips", "Strong momentum", "ET/Mint: Broad rally", "CNBC/ET: Buy dips", "Breakout long calls"
+    elif score_10 >= 1.8:
+        overall, badge, card_cls = "BULLISH", "badge-bull", "mkt-card-bull"
+        retail, news, paper, tv, yt = "Buying dips", "Positive tone", "ET: Steady inflows", "CNBC: Constructive", "Trend long setups"
+    elif score_10 <= -5.5:
+        overall, badge, card_cls = "EXTREMELY BEARISH", "badge-bear", "mkt-card-bear"
+        retail, news, paper, tv, yt = "Put Writers Trapped", "Heavy risk-off alert", "BS/Mint: Global drag", "Zee/ET: Sell on rise", "Breakdown warnings"
+    elif score_10 <= -1.8:
+        overall, badge, card_cls = "BEARISH", "badge-bear", "mkt-card-bear"
+        retail, news, paper, tv, yt = "Caught long / hedging", "Caution on rallies", "Mint: Profit booking", "ET Now: Overhead supply", "Fade bounce zones"
+    else:
+        overall, badge, card_cls = "NEUTRAL", "badge-neut", "mkt-card-neut"
         retail, news, paper, tv, yt = "Two-way option writing", "Consolidation zone", "ET: Wait for trigger", "CNBC: Stock-specific", "Scalp range edges"
 
     if "Crude" in name:
-        if pct < 0:
-            news, tv = "Soft crude = Bullish India", "OMC & Aviation tailwind"
-        else:
-            news, tv = "Rising crude = Margin drag", "Watch OMC weakness"
-    elif "VIX" in name:
-        if pct < 0:
-            overall, badge = "Calm / Bullish", "badge-bull"
-            retail, news, tv, yt = "Option selling active", "Low fear = steady dips", "CNBC: Buy-on-dips", "Tight VIX range"
-        else:
-            overall, badge = "Fear / Volatile", "badge-bear"
-            retail, news, tv, yt = "Hedge buying rising", "Spiking volatility", "ET Now: Caution", "Wide swings ahead"
+        news = "Soft crude = Bullish India" if pct < 0 else "Rising crude = Margin drag"
+        tv = "OMC & Aviation watch" if pct < 0 else "Hormuz / supply risk"
 
-    return {"Overall": overall, "Badge": badge, "Retail": retail, "News/Web": news, "Newspaper": paper, "News Channel": tv, "YouTube": yt}
+    return {
+        "Score10": score_10,
+        "Overall": overall,
+        "Badge": badge,
+        "CardCls": card_cls,
+        "Retail": retail,
+        "News/Web": news,
+        "Newspaper": paper,
+        "News Channel": tv,
+        "YouTube": yt,
+    }
 
 
 def classify_future(fresh_long: float, fresh_short: float, roc: float) -> str:
@@ -1002,7 +1379,7 @@ def build_next_day_verdict(
     nifty_close: float,
     sensex_close: float,
     india_vix: float,
-    news_summary: dict,
+    global_summary: dict,
 ) -> tuple[str, str, str, str, str, str]:
     rows = df_day.set_index("Client Type")
     fii_score = sentiment_score(rows.loc["FII", "Fut_Conclusion"]) + sentiment_score(rows.loc["FII", "Opt_Conclusion"])
@@ -1025,29 +1402,28 @@ def build_next_day_verdict(
 
     daily_pct = india_vix / math.sqrt(252)
 
-    # Nifty 50 Daily Range
     nifty_pts = nifty_close * (daily_pct / 100.0)
     nifty_vix_html = (
-        f"🎯 <b>Daily Nifty Range (VIX {india_vix:.2f}):</b> "
+        f"🎯 <b>Daily Nifty Envelope (VIX {india_vix:.2f}):</b> "
         f"<b>±{nifty_pts:,.1f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
         f"🟢 <b>Support:</b> {nifty_close - nifty_pts:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {nifty_close + nifty_pts:,.2f} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {nifty_close - nifty_pts * 0.5:,.2f} – {nifty_close + nifty_pts * 0.5:,.2f}"
+        f'<div class="env-bar"></div>'
     )
 
-    # Sensex Daily Range (Right below Nifty)
     sensex_pts = sensex_close * (daily_pct / 100.0)
     sensex_vix_html = (
-        f"🎯 <b>Daily Sensex Range (VIX {india_vix:.2f}):</b> "
+        f"🎯 <b>Daily Sensex Envelope (VIX {india_vix:.2f}):</b> "
         f"<b>±{sensex_pts:,.1f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
         f"🟢 <b>Support:</b> {sensex_close - sensex_pts:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {sensex_close + sensex_pts:,.2f} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sensex_close - sensex_pts * 0.5:,.2f} – {sensex_close + sensex_pts * 0.5:,.2f}"
     )
 
-    mode_tag = "WEEKEND GLOBAL & NEWS PULSE" if IS_WEEKEND else "LIVE NEWS & MEDIA PULSE"
+    mode_tag = "WEEKEND GLOBAL & NEWS RISK" if IS_WEEKEND else "LIVE GLOBAL & MEDIA PULSE"
     news_strip_html = (
-        f"📰 <b>{mode_tag} ({news_summary['stance']} — {news_summary['score']}/100):</b> "
-        f"Moneycontrol • Bloomberg • Reuters • ET • Dhan • FYERS • TV/YouTube &nbsp;|&nbsp; "
-        f"<i>Latest ({news_summary['top_source']}):</i> {news_summary['top_headline']}"
+        f"🌍 <b>{mode_tag} ({global_summary['avg_score']:+.2f} • {global_summary['risk_label']}):</b> "
+        f"Moneycontrol • Bloomberg • Reuters • ET • WION • Dhan • FYERS &nbsp;|&nbsp; "
+        f"<i>Top Wire ({global_summary['top_source']}):</i> {global_summary['top_headline']}"
     )
     return headline, css, detail, nifty_vix_html, sensex_vix_html, news_strip_html
 
@@ -1215,27 +1591,40 @@ def build_short_term_daily_view(df_day: pd.DataFrame, nifty_close: float, india_
 
 
 # -----------------------------------------------------------------------------
-# 3. TABLE STYLING & CHART HELPERS
+# 4. DARK TABLE STYLING & PLOTLY DARK CHART HELPERS
 # -----------------------------------------------------------------------------
 def style_sentiment(val: str) -> str:
     if not isinstance(val, str):
         return ""
     v = val.lower()
     if "bullish" in v or "✅" in v or "positive" in v or "expanded" in v:
-        return "background-color: #dcfce7; color: #166534; font-weight: 600;"
-    if "bearish" in v or "cautious" in v or "risk-off" in v or "⚠️" in v or "trap" in v or "inverse" in v or "contrarian" in v:
-        return "background-color: #fee2e2; color: #991b1b; font-weight: 600;"
-    return "background-color: #f3f4f6; color: #374151;"
+        return "background-color: rgba(16, 185, 129, 0.22); color: #6ee7b7; font-weight: 700;"
+    if "bearish" in v or "cautious" in v or "risk" in v or "⚠️" in v or "trap" in v or "inverse" in v or "contrarian" in v:
+        return "background-color: rgba(239, 68, 68, 0.22); color: #fca5a5; font-weight: 700;"
+    return "background-color: rgba(148, 163, 184, 0.14); color: #cbd5e1;"
 
 
 def style_pos_neg(val) -> str:
     if pd.isna(val) or not isinstance(val, (int, float)):
         return ""
     if val > 0:
-        return "color: #15803d; font-weight: 600;"
+        return "color: #34d399; font-weight: 700;"
     if val < 0:
-        return "color: #b91c1c; font-weight: 600;"
+        return "color: #f87171; font-weight: 700;"
     return ""
+
+
+def _apply_dark_layout(fig: go.Figure, height: int = 350, bottom_margin: int = 70) -> go.Figure:
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0b1324",
+        plot_bgcolor="#0b1324",
+        font=dict(color="#e2e8f0"),
+        height=height,
+        margin=dict(l=20, r=20, t=50, b=bottom_margin),
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
+    )
+    return fig
 
 
 def make_trend_chart(df_plot: pd.DataFrame, y_col: str, title: str) -> go.Figure:
@@ -1246,13 +1635,9 @@ def make_trend_chart(df_plot: pd.DataFrame, y_col: str, title: str) -> go.Figure
         color_discrete_map=COLOR_MAP, title=title,
         labels={"Date_Str": "Trading Session", y_col: "Net Contracts"},
     )
-    fig.add_hline(y=0, line_width=1, line_dash="dash", line_color="gray")
-    fig.update_layout(
-        template="plotly_white", height=340,
-        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
-        margin=dict(l=20, r=20, t=45, b=65), hovermode="x unified",
-    )
-    return fig
+    fig.add_hline(y=0, line_width=1, line_dash="dash", line_color="#64748b")
+    fig.update_layout(hovermode="x unified")
+    return _apply_dark_layout(fig, height=340, bottom_margin=65)
 
 
 def make_tug_of_war_chart(df_day: pd.DataFrame) -> go.Figure:
@@ -1263,16 +1648,11 @@ def make_tug_of_war_chart(df_day: pd.DataFrame) -> go.Figure:
     inst_vals = [inst["Fut_Net_Pos"].sum(), inst["Opt_Net_Call"].sum(), inst["Opt_Net_Put"].sum()]
 
     fig = go.Figure()
-    fig.add_trace(go.Bar(name="Client (Retail)", y=categories, x=client_vals, orientation="h", marker_color="#3B82F6", text=[f"{v:+,.0f}" for v in client_vals], textposition="auto"))
+    fig.add_trace(go.Bar(name="Client (Retail)", y=categories, x=client_vals, orientation="h", marker_color="#38BDF8", text=[f"{v:+,.0f}" for v in client_vals], textposition="auto"))
     fig.add_trace(go.Bar(name="Institutions (FII + Pro + DII)", y=categories, x=inst_vals, orientation="h", marker_color="#EF4444", text=[f"{v:+,.0f}" for v in inst_vals], textposition="auto"))
     fig.add_vline(x=0, line_width=1.5, line_color="#64748b")
-    fig.update_layout(
-        title="Retail vs. Institutional Zero-Sum Tug-of-War",
-        barmode="group", template="plotly_white", height=300,
-        margin=dict(l=20, r=20, t=45, b=60),
-        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
-    )
-    return fig
+    fig.update_layout(title="Retail vs. Institutional Zero-Sum Tug-of-War", barmode="group")
+    return _apply_dark_layout(fig, height=300, bottom_margin=60)
 
 
 def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
@@ -1286,17 +1666,13 @@ def make_vix_range_backtest_chart(df_study: pd.DataFrame) -> go.Figure:
     fig = go.Figure()
     fig.add_trace(go.Bar(name="Followed Big Players", x=plot_df["Date_Str"], y=followed_y, marker_color="#10b981", text=[f"{v:.0f}" if v is not None else "" for v in followed_y], textposition="outside"))
     fig.add_trace(go.Bar(name="Trap / Reversal", x=plot_df["Date_Str"], y=trap_y, marker_color="#ef4444", text=[f"{v:.0f}" if v is not None else "" for v in trap_y], textposition="outside"))
-    fig.add_trace(go.Bar(name="Flat / Breakout", x=plot_df["Date_Str"], y=neutral_y, marker_color="#94a3b8", text=[f"{v:.0f}" if v is not None else "" for v in neutral_y], textposition="outside"))
-    fig.add_trace(go.Scatter(name="India VIX Expected Range", x=plot_df["Date_Str"], y=plot_df["VIX_Exp_Pts"], mode="lines+markers", line=dict(color="#0f172a", width=2.5, dash="dot"), marker=dict(size=6)))
+    fig.add_trace(go.Bar(name="Flat / Breakout", x=plot_df["Date_Str"], y=neutral_y, marker_color="#64748b", text=[f"{v:.0f}" if v is not None else "" for v in neutral_y], textposition="outside"))
+    fig.add_trace(go.Scatter(name="India VIX Expected Range", x=plot_df["Date_Str"], y=plot_df["VIX_Exp_Pts"], mode="lines+markers", line=dict(color="#38bdf8", width=2.5, dash="dot"), marker=dict(size=6)))
     fig.update_layout(
         title=dict(text="Nifty Day Candle Range vs. India VIX Expected Range", x=0.0, font=dict(size=15)),
-        barmode="overlay", template="plotly_white", height=390,
-        yaxis_title="Points (High - Low)", xaxis=dict(tickangle=-45),
-        margin=dict(l=20, r=20, t=50, b=95),
-        legend=dict(orientation="h", yanchor="top", y=-0.26, xanchor="center", x=0.5),
-        hovermode="x unified",
+        barmode="overlay", yaxis_title="Points (High - Low)", xaxis=dict(tickangle=-45), hovermode="x unified",
     )
-    return fig
+    return _apply_dark_layout(fig, height=390, bottom_margin=95)
 
 
 def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.Figure:
@@ -1309,19 +1685,15 @@ def make_correlation_bar_chart(df_corr: pd.DataFrame, window_label: str) -> go.F
     fig = px.bar(
         melted, x="Participant", y="Correlation (r)", color="Metric", barmode="group",
         title=f"Participant Correlation (r) with Next-Day Nifty — {window_label}",
-        color_discrete_sequence=["#0ea5e9", "#6366f1", "#f59e0b"], text_auto=".2f",
+        color_discrete_sequence=["#38bdf8", "#818cf8", "#f59e0b"], text_auto=".2f",
     )
-    fig.add_hline(y=0, line_width=1.5, line_color="#334155")
-    fig.update_layout(
-        template="plotly_white", height=360, yaxis=dict(range=[-1.05, 1.05]),
-        margin=dict(l=20, r=20, t=50, b=80),
-        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
-    )
-    return fig
+    fig.add_hline(y=0, line_width=1.5, line_color="#64748b")
+    fig.update_layout(yaxis=dict(range=[-1.05, 1.05]))
+    return _apply_dark_layout(fig, height=360, bottom_margin=80)
 
 
 # -----------------------------------------------------------------------------
-# 4. SESSION STATE, SIDEBAR, AUTO-REFRESH ENGINE & DATA LOADING
+# 5. SESSION STATE, SIDEBAR, AUTO-REFRESH ENGINE & DATA LOADING
 # -----------------------------------------------------------------------------
 if "custom_narratives" not in st.session_state:
     st.session_state["custom_narratives"] = []
@@ -1329,7 +1701,6 @@ if "custom_narratives" not in st.session_state:
 with st.sidebar:
     st.title("⚙️ PASR Controls")
 
-    # Auto-Refresh Selector (Default: Every 5 Minutes)
     refresh_label = st.selectbox(
         "⏱️ Auto-Refresh Interval",
         options=list(REFRESH_OPTIONS.keys()),
@@ -1344,8 +1715,8 @@ with st.sidebar:
     if refresh_sec > 0:
         components.html(
             f"""
-            <div style="font-family:sans-serif;font-size:12px;color:#0f172a;background:#e0f2fe;
-                        padding:6px 10px;border-radius:8px;border:1px solid #7dd3fc;text-align:center;">
+            <div style="font-family:sans-serif;font-size:12px;color:#e0f2fe;background:#0f2942;
+                        padding:6px 10px;border-radius:8px;border:1px solid #0ea5e9;text-align:center;">
                 ⏳ Next Auto-Refresh in <b id="pasr-cd">--:--</b>
             </div>
             <script>
@@ -1386,9 +1757,10 @@ with st.sidebar:
         uploaded = st.file_uploader("Upload Workbook (.xlsm/.xlsx) or NSE CSV", type=["xlsm", "xlsx", "csv"])
         raw_df = load_from_excel_or_csv(uploaded) if uploaded else build_builtin_fallback_df(target_sessions)
 
-# Fetch Live Markets, Live Multi-Source News (24/7 including weekends), Nifty & VIX History
+# Fetch Live Markets, Global Risk Intelligence, F&O Stock Intelligence, Nifty & VIX History
 live_markets = fetch_all_live_markets()
-live_news_groups, news_summary = fetch_live_multi_source_news()
+global_alerts, global_summary = fetch_global_risk_intelligence()
+fno_stock_cards, sector_scores = fetch_fno_stock_intelligence()
 
 mkt_lookup = {m["Name"]: m for m in live_markets}
 vix_live, _ = fetch_yahoo_quote("^INDIAVIX")
@@ -1417,37 +1789,132 @@ with st.sidebar:
 
 df_today = df_all[df_all["Date"] == selected_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 df_comp = df_all[df_all["Date"] == compare_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
-
 df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df, vix_hist_df)
 
+# Fetch Nifty Option Chain early for Telemetry Strip
+nifty_oc = fetch_nse_option_chain_top_oi("NIFTY", spot_fallback=nifty_close_val)
+
 
 # -----------------------------------------------------------------------------
-# 5. COMPACT BOLD HEADLINE & NEXT-DAY BIAS BANNER (NIFTY + SENSEX VIX RANGES)
+# 6. TOP LIVE TICKER BAR & COMMAND-CENTER HEADER (AS PER GIF)
 # -----------------------------------------------------------------------------
-status_pill = (
-    '<span class="badge badge-wknd">🌙 WEEKEND GLOBAL & NEWS MODE</span>'
-    if IS_WEEKEND else
-    '<span class="badge badge-bull">🟢 LIVE AUTO-SYNC ACTIVE</span>'
-)
+ticker_spans = []
+for m in live_markets[:12]:
+    cls = "tk-up" if m["Pct"] >= 0 else "tk-dn"
+    p_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
+    ticker_spans.append(f'<span class="tk-item"><span class="tk-sym">{m["Name"].upper()}</span> {p_str} <span class="{cls}">{m["Pct"]:+.2f}%</span></span>')
+for sc in fno_stock_cards[:5]:
+    cls = "tk-up" if sc["Score10"] >= 0 else "tk-dn"
+    ticker_spans.append(f'<span class="tk-item"><span class="tk-sym">{sc["Symbol"]}</span> <span class="{cls}">{sc["Score10"]:+.1f}</span></span>')
+
 st.markdown(
-    f'<div class="main-headline">📊 PASR - NSE Participant-Wise OI, Global Macro & Sentiment Terminal {status_pill}</div>',
+    f'<div class="ticker-wrap"><div class="ticker-move">{"".join(ticker_spans)}</div></div>',
     unsafe_allow_html=True,
 )
-st.caption(
-    f"Last Synced: **{NOW_IST.strftime('%d %b %Y, %I:%M:%S %p IST')}** ({refresh_label})  |  "
-    f"OI Session: **{pd.Timestamp(selected_date).strftime('%d %b %Y (%a)')}**  |  "
-    f"Nifty 50: **{nifty_close_val:,.2f}** • Sensex: **{sensex_close_val:,.2f}** • India VIX: **{india_vix_val:.2f}** • "
-    f"USD/INR: **₹{mkt_lookup['USD / INR']['Price']:.2f}**"
+
+status_pill = (
+    '<span class="badge badge-wknd">🌙 WEEKEND GLOBAL MODE</span>'
+    if IS_WEEKEND else
+    '<span class="badge badge-bull">● LIVE AUTO-SYNC</span>'
+)
+st.markdown(
+    f"""
+    <div class="cmd-header">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+                <div class="main-headline">📊 PASR — NSE PARTICIPANT-WISE OI STRATEGY DASHBOARD</div>
+                <div class="sub-headline">LIVE F&amp;O OPEN INTEREST, GLOBAL NEWS &amp; MARKET SENTIMENT ENGINE</div>
+            </div>
+            <div style="text-align:right;">
+                <span class="badge badge-cyan">[STRATEGY: LIVE OI &amp; SENTIMENT ACTIVE]</span>
+                {status_pill}
+                <div style="font-size:0.74rem; color:#94a3b8; margin-top:4px;">
+                    Updated: <b>{NOW_IST.strftime('%d %b %Y, %I:%M:%S %p IST')}</b> • OI Session: <b>{pd.Timestamp(selected_date).strftime('%d %b %Y')}</b>
+                </div>
+            </div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
+
+# -----------------------------------------------------------------------------
+# 7. TELEMETRY STRIP (SIGNAL THROUGHPUT, OPTIONS BUILDUP, PCR, RETAIL/PRO SKEW)
+# -----------------------------------------------------------------------------
+r_fii = df_today[df_today["Client Type"] == "FII"].iloc[0]
+r_pro = df_today[df_today["Client Type"] == "Pro"].iloc[0]
+r_cli = df_today[df_today["Client Type"] == "Client"].iloc[0]
+
+inst_call_tot = abs(r_fii["Option Index Call Long"]) + abs(r_pro["Option Index Call Long"])
+inst_put_tot = abs(r_fii["Option Index Put Long"]) + abs(r_pro["Option Index Put Long"])
+inst_opt_sum = max(1.0, inst_call_tot + inst_put_tot)
+inst_call_pct = int(round((inst_call_tot / inst_opt_sum) * 100))
+inst_put_pct = 100 - inst_call_pct
+inst_buildup_lbl = "Long" if (r_fii["Fut_Net_Pos"] + r_pro["Fut_Net_Pos"]) >= 0 else "Short"
+
+cli_ce = abs(r_cli["Option Index Call Long"])
+cli_pe = abs(r_cli["Option Index Put Long"])
+cli_sum = max(1.0, cli_ce + cli_pe)
+cli_ce_pct = int(round((cli_ce / cli_sum) * 100))
+cli_pe_pct = 100 - cli_ce_pct
+cli_skew_lbl = "Bullish" if r_cli["Fut_Net_Pos"] >= 0 else "Bearish"
+
+pro_long = abs(r_pro["Future Index Long"])
+pro_short = abs(r_pro["Future Index Short"])
+pro_sum = max(1.0, pro_long + pro_short)
+pro_long_pct = int(round((pro_long / pro_sum) * 100))
+pro_short_pct = 100 - pro_long_pct
+
+st.markdown(
+    f"""
+    <div class="tele-grid">
+        <div class="tele-card">
+            <div class="tele-title">📡 Signal Throughput &amp; News</div>
+            <div style="font-size:1.35rem; font-weight:900; color:#38bdf8;">{global_summary['score_100']}% <span style="font-size:0.74rem; color:#94a3b8;">({global_summary['count']} Alerts)</span></div>
+            <div class="bar-track"><div class="bar-fill-cyan" style="width:{global_summary['score_100']}%;"></div></div>
+            <div style="font-size:0.74rem; color:#cbd5e1;">Global Score: <b>{global_summary['avg_score']:+.2f}</b> ({global_summary['risk_label']})</div>
+        </div>
+        <div class="tele-card">
+            <div class="tele-title">🏦 Insider / Inst. Options</div>
+            <div style="font-size:0.76rem; display:flex; justify-content:space-between;"><span>Call Long Share</span><b>{inst_call_pct}%</b></div>
+            <div class="bar-track"><div class="bar-fill-green" style="width:{inst_call_pct}%;"></div></div>
+            <div style="font-size:0.76rem; display:flex; justify-content:space-between;"><span>Put Long Share</span><b>{inst_put_pct}%</b></div>
+            <div class="bar-track"><div class="bar-fill-red" style="width:{inst_put_pct}%;"></div></div>
+            <div style="font-size:0.72rem; color:#94a3b8;">Futures Build-up: <b style="color:#f8fafc;">{inst_buildup_lbl}</b></div>
+        </div>
+        <div class="tele-card">
+            <div class="tele-title">⚖️ PCR / OI Data (NIFTY)</div>
+            <div style="font-size:1.4rem; font-weight:900; color:#f8fafc;">{nifty_oc['pcr']:.2f} <span class="badge {'badge-bull' if nifty_oc['pcr'] >= 1.0 else 'badge-bear'}">{'Supportive' if nifty_oc['pcr'] >= 1.0 else 'Call Heavy'}</span></div>
+            <div style="font-size:0.74rem; color:#94a3b8; margin-top:6px;">
+                Total Call OI: <b style="color:#fca5a5;">{nifty_oc['tot_ce_oi']:,.0f}</b><br>
+                Total Put OI: <b style="color:#6ee7b7;">{nifty_oc['tot_pe_oi']:,.0f}</b>
+            </div>
+        </div>
+        <div class="tele-card">
+            <div class="tele-title">👥 Retail vs. Pro Institutional</div>
+            <div style="font-size:0.74rem; display:flex; justify-content:space-between;"><span>Retail CE / PE</span><b>{cli_ce_pct}% / {cli_pe_pct}% ({cli_skew_lbl})</b></div>
+            <div class="bar-track"><div class="bar-fill-cyan" style="width:{cli_ce_pct}%;"></div></div>
+            <div style="font-size:0.74rem; display:flex; justify-content:space-between; margin-top:4px;"><span>Pro Long / Short</span><b>{pro_long_pct}% / {pro_short_pct}%</b></div>
+            <div class="bar-track"><div class="bar-fill-green" style="width:{pro_long_pct}%;"></div></div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# -----------------------------------------------------------------------------
+# 8. NEXT-DAY BIAS BANNER (NIFTY + SENSEX VIX ENVELOPE + GLOBAL RISK WIRE)
+# -----------------------------------------------------------------------------
 headline, css_class, detail_html, nifty_vix_html, sensex_vix_html, news_strip_html = build_next_day_verdict(
-    df_today, nifty_close_val, sensex_close_val, india_vix_val, news_summary
+    df_today, nifty_close_val, sensex_close_val, india_vix_val, global_summary
 )
 st.markdown(
     f"""
     <div class="bias-banner {css_class}">
         <div style="font-size: 1.08rem; font-weight: 800; margin-bottom: 4px;">{headline}</div>
-        <div style="font-size: 0.9rem; line-height: 1.45;">{detail_html}</div>
+        <div style="font-size: 0.89rem; line-height: 1.45;">{detail_html}</div>
         <div class="vix-strip">{nifty_vix_html}</div>
         <div class="vix-strip">{sensex_vix_html}</div>
         <div class="vix-strip">{news_strip_html}</div>
@@ -1458,39 +1925,42 @@ st.markdown(
 
 
 # -----------------------------------------------------------------------------
-# SECTION 1: LIVE INDICES, COMMODITIES, CRYPTO, FOREX (2x2 SQUARE BOXES)
+# SECTION 1: LIVE INDEX, COMMODITY, CRYPTO & GLOBAL SIGNAL CARDS (2x2 GRID)
 # -----------------------------------------------------------------------------
 st.markdown(
-    '<div class="section-header">1. Live Market Pulse & Multi-Channel Sentiment (Indices, Commodities, Crypto & Forex)</div>',
+    '<div class="section-header">1. Live Signal Cards — Indices, Commodities, Crypto & Global Risk (Score -10 to +10)</div>',
     unsafe_allow_html=True,
 )
 
 def render_market_grid(items: list[dict]):
     cards_html = []
     for m in items:
-        sent = derive_channel_sentiments(m["Name"], m["Pct"], news_summary["score"])
+        sent = derive_channel_sentiments(m["Name"], m["Pct"], global_summary["avg_score"])
         pct_cls = "badge-bull" if m["Pct"] >= 0 else "badge-bear"
+        score_color = "#34d399" if sent["Score10"] >= 1.8 else ("#f87171" if sent["Score10"] <= -1.8 else "#cbd5e1")
         live_tag = "24/7 LIVE" if (m["Name"] == "Bitcoin (BTC)" and m["Live"]) else ("LIVE" if m["Live"] else "REF")
         price_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
+        spark = make_sparkline_svg(sent["Score10"])
         card = (
-            f'<div class="mkt-card">'
+            f'<div class="mkt-card {sent["CardCls"]}">'
             f'<div>'
-            f'<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px;">'
-            f'<span style="font-weight:800;font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{m["Name"]}</span>'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:3px;">'
+            f'<span style="font-weight:800;font-size:0.84rem;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{m["Name"].upper()}</span>'
             f'<span class="badge badge-cyan">{live_tag}</span>'
             f'</div>'
-            f'<div style="font-size:1.12rem;font-weight:800;margin:3px 0;">'
-            f'{price_str} <span style="font-size:0.72rem;color:#64748b;">{m["Unit"]}</span>'
+            f'<div style="display:flex;justify-content:space-between;align-items:baseline;">'
+            f'<span style="font-size:1.32rem;font-weight:900;color:{score_color};">{sent["Score10"]:+.1f}</span>'
+            f'<span style="font-size:0.92rem;font-weight:700;color:#e2e8f0;">{price_str} <span style="font-size:0.66rem;color:#94a3b8;">{m["Unit"]}</span></span>'
             f'</div>'
-            f'<div style="margin-bottom:4px;">'
-            f'<span class="badge {pct_cls}">{m["Pct"]:+.2f}%</span> '
-            f'<span class="badge {sent["Badge"]}">{sent["Overall"]}</span>'
+            f'<div style="margin:3px 0;">'
+            f'<span class="badge {sent["Badge"]}">{sent["Overall"]}</span> '
+            f'<span class="badge {pct_cls}">{m["Pct"]:+.2f}%</span>'
             f'</div>'
+            f'{spark}'
             f'</div>'
-            f'<div style="font-size:0.72rem;color:#334155;line-height:1.35;border-top:1px solid #e2e8f0;padding-top:5px;">'
-            f'<b>Ret:</b> {sent["Retail"]}<br>'
-            f'<b>TV:</b> {sent["News Channel"]}<br>'
-            f'<b>YT:</b> {sent["YouTube"]}'
+            f'<div style="font-size:0.69rem;color:#cbd5e1;line-height:1.32;border-top:1px solid #1e293b;padding-top:4px;">'
+            f'<b style="color:#7dd3fc;">Ret:</b> {sent["Retail"]}<br>'
+            f'<b style="color:#7dd3fc;">TV/YT:</b> {sent["News Channel"]}'
             f'</div>'
             f'</div>'
         )
@@ -1500,30 +1970,118 @@ def render_market_grid(items: list[dict]):
 st.markdown("**Indian Indices (Nifty 50 • Sensex | Bank Nifty • Midcap Nifty | Fin Nifty • India VIX)**")
 render_market_grid([m for m in live_markets if m["Group"] == "Indian Indices"])
 
-st.markdown("**Core Commodities & Crypto (Crude Oil • Gold | Silver • Bitcoin 24/7)**")
+st.markdown("**Core Macro & Crypto (Crude Oil • Gold | Silver • Bitcoin 24/7)**")
 render_market_grid([m for m in live_markets if m["Group"] == "Core Macro & Crypto"])
 
-st.markdown("**Rest of Commodities & Forex (WTI • Natural Gas | Copper • USD/INR | DXY • EUR/USD)**")
-render_market_grid([m for m in live_markets if m["Group"] == "Commodities & Forex"])
-
-with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News • Newspaper • TV Channel • YouTube)"):
-    sent_rows = []
-    for m in live_markets:
-        s = derive_channel_sentiments(m["Name"], m["Pct"], news_summary["score"])
-        sent_rows.append({
-            "Index / Asset": m["Name"], "Price": f"{m['Price']:,.2f}", "% Chg": f"{m['Pct']:+.2f}%",
-            "Overall": s["Overall"], "Retail Flow": s["Retail"], "News / Websites": s["News/Web"],
-            "Newspapers (ET/Mint/BS)": s["Newspaper"], "TV Channels (CNBC/ET/Zee)": s["News Channel"],
-            "YouTube Influencers": s["YouTube"],
-        })
-    st.dataframe(pd.DataFrame(sent_rows).style.map(style_sentiment, subset=["Overall"]), use_container_width=True, hide_index=True)
+st.markdown("**Global Markets & Forex (Nasdaq • Dow Jones | S&P 500 • WTI Crude | USD/INR • US VIX | DXY • EUR/USD)**")
+render_market_grid([m for m in live_markets if m["Group"] == "Global & Forex"])
 
 
 # -----------------------------------------------------------------------------
-# SECTION 2: 3M / 1M CORRELATION, VIX RANGE TABLES (NIFTY + SENSEX) & EXCEL EXPORT
+# SECTION 2: GLOBAL NEWS & GEOPOLITICAL RISK + F&O STOCK WATCH (DETAILED AS PER GIF)
 # -----------------------------------------------------------------------------
 st.markdown(
-    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty & Sensex VIX Range Master Table ({oi_window_choice})</div>',
+    '<div class="section-header">2. Global News & Geopolitical Risk Intelligence  |  F&O Stock Watch — Detailed Sentiment & News</div>',
+    unsafe_allow_html=True,
+)
+
+col_geo, col_fno = st.columns([1, 1.08])
+
+with col_geo:
+    live_lbl = "🟢 LIVE RSS STREAM" if global_summary["live"] else "⚪ FALLBACK WIRE"
+    st.markdown(
+        f"""
+        <div class="news-panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-weight:800; font-size:0.95rem; color:#38bdf8;">🌍 GLOBAL NEWS &amp; GEOPOLITICAL RISK INTELLIGENCE</span>
+                <span class="badge badge-cyan">{live_lbl}</span>
+            </div>
+            <div style="font-size:0.8rem; color:#cbd5e1; margin-bottom:10px;">
+                <b>{global_summary['count']} Live Alerts</b> &nbsp;|&nbsp;
+                Global Sentiment: <b style="color:{'#fca5a5' if global_summary['avg_score'] < 0 else '#6ee7b7'};">{global_summary['avg_score']:+.2f} ({global_summary['risk_label']})</b>
+            </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    rows_html = []
+    for a in global_alerts:
+        sc = a["Score"]
+        p_cls = "score-neg" if sc < -0.10 else ("score-pos" if sc > 0.10 else "score-neu")
+        rows_html.append(
+            f'<div class="news-row">'
+            f'<div class="score-pill {p_cls}">{sc:+.2f}</div>'
+            f'<div style="flex:1;">'
+            f'<div class="cat-tag">{a["Category"]}</div>'
+            f'<div style="font-size:0.82rem; color:#f1f5f9; font-weight:600; line-height:1.35;">{a["Headline"]}</div>'
+            f'<div style="font-size:0.71rem; color:#94a3b8; margin-top:2px;">{a["Source"]} • {a["Age"]}</div>'
+            f'</div>'
+            f'</div>'
+        )
+    st.markdown("".join(rows_html) + "</div>", unsafe_allow_html=True)
+
+with col_fno:
+    sec_pills = []
+    for sec_name, sec_val in sorted(sector_scores.items(), key=lambda x: abs(x[1]), reverse=True):
+        s_cls = "sector-bear" if sec_val <= -1.5 else ("sector-bull" if sec_val >= 1.5 else "sector-neut")
+        sec_pills.append(f'<span class="sector-pill {s_cls}">{sec_name} {sec_val:+.1f}</span>')
+
+    st.markdown(
+        f"""
+        <div class="news-panel">
+            <div style="font-weight:800; font-size:0.95rem; color:#38bdf8; margin-bottom:8px;">📊 F&amp;O STOCK WATCH — DETAILED SENTIMENT &amp; NEWS</div>
+            <div class="sector-strip">{"".join(sec_pills)}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    for idx, scard in enumerate(fno_stock_cards):
+        hl_count = len(scard["Headlines"])
+        top_hl = scard["Headlines"][0]["Headline"][:85] + "..." if hl_count else scard["Tag"]
+        exp_label = f"{scard['Symbol']}  |  {scard['Score10']:+.1f} {scard['Label']}  ({hl_count} headlines) — {scard['Sector']}"
+        with st.expander(exp_label, expanded=(idx < 2)):
+            st.caption(f"Sector: **{scard['Sector']}** • Source: **{'Live RSS' if scard['Live'] else 'Fallback'}** • {top_hl}")
+            hl_html = []
+            for h in scard["Headlines"]:
+                hsc = h["Score"]
+                p_cls = "score-neg" if hsc < -0.10 else ("score-pos" if hsc > 0.10 else "score-neu")
+                hl_html.append(
+                    f'<div class="news-row">'
+                    f'<div class="score-pill {p_cls}">{hsc:+.2f}</div>'
+                    f'<div style="flex:1;">'
+                    f'<div style="font-size:0.81rem; color:#f1f5f9; font-weight:600; line-height:1.35;">{h["Headline"]}</div>'
+                    f'<div style="font-size:0.7rem; color:#94a3b8; margin-top:2px;">{h["Source"]} • {h["Age"]}</div>'
+                    f'</div>'
+                    f'</div>'
+                )
+            st.markdown("".join(hl_html), unsafe_allow_html=True)
+
+with st.expander("➕ Score & Add Custom Headline / TV Ticker / YouTube / Dhan / FYERS Note"):
+    c_sc, c_txt = st.columns([1, 3])
+    with c_sc:
+        chosen_sc = st.selectbox("Category", ["INDIAN MARKETS", "F&O STOCK", "GEOPOLITICS", "ENERGY SECURITY", "CRYPTO 24/7"])
+    with c_txt:
+        headline_txt = st.text_input("Headline or Transcript Snippet", placeholder="e.g., Bloomberg reports crude drop; FYERS highlights Nifty support...")
+    if st.button("Analyze & Add Alert"):
+        if headline_txt.strip():
+            sc_val, sc_lbl = score_headline_numeric(headline_txt)
+            st.session_state["custom_narratives"].insert(
+                0, {"Category": chosen_sc, "Score": sc_val, "Sentiment": sc_lbl, "Headline": headline_txt.strip()}
+            )
+            st.success(f"Added with score {sc_val:+.2f} ({sc_lbl})")
+            st.rerun()
+
+if st.session_state["custom_narratives"]:
+    st.markdown("**📌 Your Custom Scored Alerts**")
+    for item in st.session_state["custom_narratives"]:
+        st.info(f"**[{item['Category']} • {item['Score']:+.2f} {item['Sentiment']}]** {item['Headline']}")
+
+
+# -----------------------------------------------------------------------------
+# SECTION 3: 3M / 1M CORRELATION, VIX RANGE TABLES (NIFTY + SENSEX) & EXCEL EXPORT
+# -----------------------------------------------------------------------------
+st.markdown(
+    f'<div class="section-header">3. FII, Prop & Retail Correlation + Daily Nifty & Sensex VIX Range Master Table ({oi_window_choice})</div>',
     unsafe_allow_html=True,
 )
 
@@ -1549,7 +2107,6 @@ if not df_study.empty and study_stats:
         hide_index=True,
     )
 
-    # Nifty 50 VIX Expected Range Tables
     df_vix_tf, df_vix_sd = build_vix_expected_range_tables(nifty_close_val, india_vix_val)
     st.markdown(f"**🎯 Nifty 50 Expected Range as per India VIX ({india_vix_val:.2f}) — Base Nifty: {nifty_close_val:,.2f}**")
     vt1, vt2 = st.columns(2)
@@ -1577,7 +2134,6 @@ if not df_study.empty and study_stats:
             hide_index=True,
         )
 
-    # Sensex VIX Expected Range Tables (Right below Nifty 50)
     df_sensex_vix_tf, df_sensex_vix_sd = build_vix_expected_range_tables(sensex_close_val, india_vix_val)
     st.markdown(f"**🎯 Sensex Expected Range as per India VIX ({india_vix_val:.2f}) — Base Sensex: {sensex_close_val:,.2f}**")
     svt1, svt2 = st.columns(2)
@@ -1678,10 +2234,10 @@ else:
 
 
 # -----------------------------------------------------------------------------
-# SECTION 3: OPTION CHAIN HIGHEST OI LEGS & FII/DII CASH FLOW
+# SECTION 4: OPTION CHAIN HIGHEST OI LEGS & FII/DII CASH FLOW
 # -----------------------------------------------------------------------------
 st.markdown(
-    '<div class="section-header">3. Option Chain Highest OI Legs & FII / DII Cash Market Flow</div>',
+    '<div class="section-header">4. Option Chain Highest OI Legs & FII / DII Cash Market Flow</div>',
     unsafe_allow_html=True,
 )
 
@@ -1695,7 +2251,7 @@ with oc_col:
         "FINNIFTY": mkt_lookup["Fin Nifty"]["Price"],
         "MIDCPNIFTY": mkt_lookup["Midcap Nifty"]["Price"],
     }
-    oc = fetch_nse_option_chain_top_oi(oc_sym, spot_fallback=spot_map[oc_sym])
+    oc = nifty_oc if oc_sym == "NIFTY" else fetch_nse_option_chain_top_oi(oc_sym, spot_fallback=spot_map[oc_sym])
     oc_badge = "LIVE NSE" if oc["live"] else "ESTIMATED FALLBACK"
     st.caption(f"**{oc['symbol']}** • Spot: **{oc['spot']:,.2f}** • Expiry: **{oc['expiry']}** • PCR: **{oc['pcr']:.2f}** ({oc_badge})")
 
@@ -1736,9 +2292,9 @@ with cash_col:
 
 
 # -----------------------------------------------------------------------------
-# SECTION 4: NSE PARTICIPANT POSITIONING CARDS & FII/PROP PLAYBOOK
+# SECTION 5: NSE PARTICIPANT POSITIONING CARDS & FII/PROP PLAYBOOK
 # -----------------------------------------------------------------------------
-st.markdown('<div class="section-header">4. NSE Participant Positioning & FII/Prop Playbook</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-header">5. NSE Participant Positioning & FII/Prop Playbook</div>', unsafe_allow_html=True)
 
 card_cols = st.columns(4)
 for idx, p_key in enumerate(PARTICIPANTS):
@@ -1751,17 +2307,17 @@ for idx, p_key in enumerate(PARTICIPANTS):
             f"""
             <div class="p-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                    <span style="font-size:1rem; font-weight:700;">{DISPLAY_NAMES[p_key]}</span>
+                    <span style="font-size:0.96rem; font-weight:800; color:#f8fafc;">{DISPLAY_NAMES[p_key]}</span>
                     <span class="badge {badge_cls}">{bias_text}</span>
                 </div>
-                <hr style="margin: 5px 0 8px 0; border: none; border-top: 1px solid #eee;">
-                <div style="font-size:0.84rem; margin-bottom:5px;">
+                <hr style="margin: 5px 0 8px 0; border: none; border-top: 1px solid #1e293b;">
+                <div style="font-size:0.82rem; margin-bottom:5px;">
                     <b>{fut_arrow} Futures:</b> {row['Fut_Conclusion']}<br>
-                    <span style="color:#555;">Net: <b>{row['Fut_Net_Pos']:+,.0f}</b> | 1D ROC: <b>{row['Fut_ROC']:+,.0f}</b></span>
+                    <span style="color:#94a3b8;">Net: <b style="color:#f8fafc;">{row['Fut_Net_Pos']:+,.0f}</b> | 1D ROC: <b style="color:#f8fafc;">{row['Fut_ROC']:+,.0f}</b></span>
                 </div>
-                <div style="font-size:0.84rem;">
+                <div style="font-size:0.82rem;">
                     <b>{opt_arrow} Options:</b> {row['Opt_Conclusion']}<br>
-                    <span style="color:#555;">Net Call: <b>{row['Opt_Net_Call']:+,.0f}</b> | Net Put: <b>{row['Opt_Net_Put']:+,.0f}</b></span>
+                    <span style="color:#94a3b8;">Net Call: <b style="color:#f8fafc;">{row['Opt_Net_Call']:+,.0f}</b> | Net Put: <b style="color:#f8fafc;">{row['Opt_Net_Put']:+,.0f}</b></span>
                 </div>
             </div>
             """,
@@ -1778,8 +2334,8 @@ with tab_st:
     st.markdown(
         f"""
         <div class="bias-banner {st_view['css']}" style="margin-bottom: 0.8rem;">
-            <div style="font-size: 1.05rem; font-weight: 800; margin-bottom: 4px;">{st_view['headline']}</div>
-            <div style="font-size: 0.9rem; line-height: 1.45;">{st_view['alignment_note']}</div>
+            <div style="font-size: 1.02rem; font-weight: 800; margin-bottom: 4px;">{st_view['headline']}</div>
+            <div style="font-size: 0.88rem; line-height: 1.45;">{st_view['alignment_note']}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1791,16 +2347,16 @@ with tab_st:
                 f"""
                 <div class="p-card">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <span style="font-size:0.98rem; font-weight:700;">{p_data['label']}</span>
+                        <span style="font-size:0.95rem; font-weight:800; color:#f8fafc;">{p_data['label']}</span>
                         <span class="badge {p_data['badge']}">{p_data['bias']}</span>
                     </div>
-                    <hr style="margin: 5px 0 8px 0; border: none; border-top: 1px solid #eee;">
-                    <div style="font-size:0.86rem; margin-bottom:4px;">
+                    <hr style="margin: 5px 0 8px 0; border: none; border-top: 1px solid #1e293b;">
+                    <div style="font-size:0.84rem; margin-bottom:4px;">
                         <b>1D Futures Flow:</b> <b>{_fmt_k(p_data['fut_roc'])}</b> ({p_data['fut_action']})
                     </div>
-                    <div style="font-size:0.86rem;">
+                    <div style="font-size:0.84rem;">
                         <b>1D Options Flow:</b> Call ROC <b>{_fmt_k(p_data['c_roc'])}</b> | Put ROC <b>{_fmt_k(p_data['p_roc'])}</b><br>
-                        <span style="color:#475569;"><i>{p_data['opt_action']}</i></span>
+                        <span style="color:#94a3b8;"><i>{p_data['opt_action']}</i></span>
                     </div>
                 </div>
                 """,
@@ -1823,7 +2379,7 @@ with tab_st:
 with tab_lt:
     playbook = build_institutional_strategies(df_today, nifty_close_val, india_vix_val)
     st.markdown(
-        f'<div class="bias-banner bias-neutral" style="margin-bottom:0.8rem;"><div style="font-size:0.92rem; line-height:1.5;">{playbook["vuln_summary"]}</div></div>',
+        f'<div class="bias-banner bias-neutral" style="margin-bottom:0.8rem;"><div style="font-size:0.9rem; line-height:1.5;">{playbook["vuln_summary"]}</div></div>',
         unsafe_allow_html=True,
     )
     lt_rows = "".join(
@@ -1840,15 +2396,15 @@ with tab_lt:
         unsafe_allow_html=True,
     )
     st.markdown(
-        f'<div class="p-card" style="background-color:#f8fafc; font-size:0.9rem; line-height:1.6;"><div style="font-weight:700; margin-bottom:4px;">⏰ Opening Window Watch (9:15 AM – 9:45 AM)</div>{playbook["morning_watch"]}</div>',
+        f'<div class="p-card" style="font-size:0.88rem; line-height:1.6;"><div style="font-weight:800; color:#38bdf8; margin-bottom:4px;">⏰ Opening Window Watch (9:15 AM – 9:45 AM)</div>{playbook["morning_watch"]}</div>',
         unsafe_allow_html=True,
     )
 
 
 # -----------------------------------------------------------------------------
-# SECTION 5: SESSION-OVER-SESSION OI COMPARISON & DETAILED BREAKDOWN
+# SECTION 6: SESSION-OVER-SESSION OI COMPARISON & DETAILED BREAKDOWN
 # -----------------------------------------------------------------------------
-st.markdown('<div class="section-header">5. Session-over-Session OI Comparison & Detailed Breakdown</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-header">6. Session-over-Session OI Comparison & Detailed Breakdown</div>', unsafe_allow_html=True)
 
 comp_merged = df_today[
     ["Participant", "Fut_Net_Pos", "Fut_ROC", "Fut_Conclusion", "Opt_Net_Call", "Opt_Net_Put", "Opt_Conclusion"]
@@ -1914,55 +2470,7 @@ with tab_raw:
 
 
 # -----------------------------------------------------------------------------
-# SECTION 6: LIVE 24/7 NEWS WIRE (MONEYCONTROL, BLOOMBERG, REUTERS, ET, DHAN, FYERS, TV & YOUTUBE)
-# -----------------------------------------------------------------------------
-st.markdown(
-    '<div class="section-header">6. Live 24/7 News & Sentiment Wire (Moneycontrol, Bloomberg, Reuters, ET, Dhan, FYERS, TV & YouTube)</div>',
-    unsafe_allow_html=True,
-)
-st.caption(
-    f"Live Wire Score: **{news_summary['score']}/100 ({news_summary['stance']})**  •  "
-    f"Bullish Cues: **{news_summary['bull_count']}** | Bearish/Cautious Cues: **{news_summary['bear_count']}**  •  "
-    f"Active 24/7 including weekends for Monday/next-session prep."
-)
-
-n_cols = st.columns(3)
-for idx, group in enumerate(live_news_groups):
-    with n_cols[idx]:
-        live_lbl = "🟢 LIVE RSS" if group.get("Live") else "⚪ FALLBACK"
-        st.markdown(f"**{group['Channel']}** `{live_lbl}`")
-        for item in group["Items"]:
-            src_tag = item.get("Source", item.get("Scope", "News"))
-            st.info(f"**[{src_tag} • {item['Sentiment']}]** {item['Headline']}")
-
-if st.session_state["custom_narratives"]:
-    st.markdown("**📌 Your Custom Added Notes / Headlines**")
-    for item in st.session_state["custom_narratives"]:
-        st.success(f"**[{item['Channel']} • {item['Scope']} • {item['Sentiment']}]** {item['Headline']}")
-
-with st.expander("➕ Score & Add Custom Headline / TV Ticker / YouTube Summary"):
-    c_ch, c_sc, c_txt = st.columns([1.2, 1, 2.8])
-    with c_ch:
-        chosen_ch = st.selectbox("Media Channel", [g["Channel"] for g in live_news_groups])
-    with c_sc:
-        chosen_sc = st.selectbox("Market Scope", ["Indian Index", "Indian Stocks", "Crude Oil", "Bitcoin"])
-    with c_txt:
-        headline_txt = st.text_input("Headline or Transcript Snippet", placeholder="e.g., Bloomberg reports crude drop; FYERS highlights Nifty support...")
-    if st.button("Analyze & Add Narrative"):
-        if headline_txt.strip():
-            tag = score_custom_headline(headline_txt)
-            st.session_state["custom_narratives"].insert(
-                0, {"Channel": chosen_ch, "Scope": chosen_sc, "Sentiment": tag, "Headline": headline_txt.strip()}
-            )
-            st.success(f"Added narrative with sentiment: {tag}")
-            st.rerun()
-
-st.markdown("**📈 Individual NSE Stocks Watchlist**")
-st.dataframe(pd.DataFrame(DEFAULT_STOCK_WATCHLIST).style.map(style_sentiment, subset=["Sentiment"]), use_container_width=True, hide_index=True)
-
-
-# -----------------------------------------------------------------------------
-# SECTION 7: ALL GRAPHS SHIFTED TO THE BOTTOM
+# SECTION 7: ALL VISUAL ANALYTICS GRAPHS SHIFTED TO THE BOTTOM (DARK THEME)
 # -----------------------------------------------------------------------------
 st.markdown(f'<div class="section-header">7. Visual Analytics — 3M Correlation, VIX Range Backtest, Tug-of-War & {chart_days}-Day Trends</div>', unsafe_allow_html=True)
 
@@ -1973,7 +2481,7 @@ if not df_study.empty:
     st.caption(
         "🟢 **Green Bar** = Nifty followed FII + Prop direction  |  "
         "🔴 **Red Bar** = Trap / Reversal against Big Players  |  "
-        "⚫ **Dotted Line** = India VIX Expected Daily Range (bars above the line = high-momentum trend/expansion days)."
+        "🔵 **Dotted Line** = India VIX Expected Daily Range (bars above the line = high-momentum trend/expansion days)."
     )
     st.plotly_chart(make_vix_range_backtest_chart(df_study), use_container_width=True)
 
