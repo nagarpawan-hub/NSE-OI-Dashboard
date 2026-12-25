@@ -255,7 +255,6 @@ def _fetch_google_news_rss(query: str, max_items: int = 4) -> list[dict]:
                 pub = (item.findtext("pubDate") or "").strip()
                 src_el = item.find("source")
                 source_name = src_el.text.strip() if src_el is not None and src_el.text else "Market News"
-                # Clean trailing " - Source" from Google News title
                 clean_title = re.sub(r"\s+-\s+[^-]+$", "", title).strip()
                 if clean_title:
                     items.append({
@@ -274,7 +273,6 @@ def fetch_live_multi_source_news() -> tuple[list[dict], dict]:
     """
     Fetches live 24/7 news (including weekends) from Moneycontrol, ET, Mint,
     Bloomberg, Reuters, CNBC-TV18, ET Now, Zee Business, Dhan, FYERS & YouTube.
-    Returns (grouped_narratives, sentiment_summary_dict).
     """
     queries = [
         (
@@ -608,7 +606,6 @@ def load_from_excel_or_csv(uploaded_file) -> pd.DataFrame:
 # 2. ANALYSIS, SENTIMENT FLOW, PLAYBOOK & 3M CORRELATION ENGINE
 # -----------------------------------------------------------------------------
 def derive_channel_sentiments(name: str, pct: float, news_score: int = 50) -> dict:
-    # Blend price change with live news sentiment pulse (especially useful on weekends)
     news_tilt = 0.25 if news_score >= 60 else (-0.25 if news_score <= 40 else 0.0)
     adj_pct = pct + news_tilt
 
@@ -966,18 +963,24 @@ def export_study_to_excel(
     df_all: pd.DataFrame,
     df_vix_tf: pd.DataFrame = None,
     df_vix_sd: pd.DataFrame = None,
+    df_sensex_vix_tf: pd.DataFrame = None,
+    df_sensex_vix_sd: pd.DataFrame = None,
 ) -> bytes:
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        row_cursor = 0
         if df_vix_tf is not None and not df_vix_tf.empty:
-            df_vix_tf.to_excel(writer, sheet_name="VIX_Expected_Range", index=False, startrow=0)
+            df_vix_tf.to_excel(writer, sheet_name="VIX_Expected_Range", index=False, startrow=row_cursor)
+            row_cursor += len(df_vix_tf) + 3
             if df_vix_sd is not None and not df_vix_sd.empty:
-                df_vix_sd.to_excel(
-                    writer,
-                    sheet_name="VIX_Expected_Range",
-                    index=False,
-                    startrow=len(df_vix_tf) + 3,
-                )
+                df_vix_sd.to_excel(writer, sheet_name="VIX_Expected_Range", index=False, startrow=row_cursor)
+                row_cursor += len(df_vix_sd) + 3
+        if df_sensex_vix_tf is not None and not df_sensex_vix_tf.empty:
+            df_sensex_vix_tf.to_excel(writer, sheet_name="VIX_Expected_Range", index=False, startrow=row_cursor)
+            row_cursor += len(df_sensex_vix_tf) + 3
+            if df_sensex_vix_sd is not None and not df_sensex_vix_sd.empty:
+                df_sensex_vix_sd.to_excel(writer, sheet_name="VIX_Expected_Range", index=False, startrow=row_cursor)
+
         df_daily_table.to_excel(writer, sheet_name="Daily_OI_vs_Candle", index=False)
         if not df_corr.empty:
             df_corr.to_excel(writer, sheet_name="Correlation_Matrix", index=False)
@@ -994,7 +997,13 @@ def export_study_to_excel(
     return output.getvalue()
 
 
-def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: float, news_summary: dict) -> tuple[str, str, str, str, str]:
+def build_next_day_verdict(
+    df_day: pd.DataFrame,
+    nifty_close: float,
+    sensex_close: float,
+    india_vix: float,
+    news_summary: dict,
+) -> tuple[str, str, str, str, str, str]:
     rows = df_day.set_index("Client Type")
     fii_score = sentiment_score(rows.loc["FII", "Fut_Conclusion"]) + sentiment_score(rows.loc["FII", "Opt_Conclusion"])
     pro_score = sentiment_score(rows.loc["Pro", "Fut_Conclusion"]) + sentiment_score(rows.loc["Pro", "Opt_Conclusion"])
@@ -1015,17 +1024,23 @@ def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: 
     )
 
     daily_pct = india_vix / math.sqrt(252)
-    daily_pts = nifty_close * (daily_pct / 100.0)
-    sup_1sd = nifty_close - daily_pts
-    res_1sd = nifty_close + daily_pts
-    sup_half = nifty_close - (daily_pts * 0.5)
-    res_half = nifty_close + (daily_pts * 0.5)
 
-    vix_range_html = (
-        f"🎯 <b>Daily Nifty Range as per India VIX ({india_vix:.2f}):</b> "
-        f"<b>±{daily_pts:,.1f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
-        f"🟢 <b>Support:</b> {sup_1sd:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {res_1sd:,.2f} &nbsp;|&nbsp; "
-        f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sup_half:,.2f} – {res_half:,.2f}"
+    # Nifty 50 Daily Range
+    nifty_pts = nifty_close * (daily_pct / 100.0)
+    nifty_vix_html = (
+        f"🎯 <b>Daily Nifty Range (VIX {india_vix:.2f}):</b> "
+        f"<b>±{nifty_pts:,.1f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
+        f"🟢 <b>Support:</b> {nifty_close - nifty_pts:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {nifty_close + nifty_pts:,.2f} &nbsp;|&nbsp; "
+        f"⚪ <b>Mid-Zone (±0.5 SD):</b> {nifty_close - nifty_pts * 0.5:,.2f} – {nifty_close + nifty_pts * 0.5:,.2f}"
+    )
+
+    # Sensex Daily Range (Right below Nifty)
+    sensex_pts = sensex_close * (daily_pct / 100.0)
+    sensex_vix_html = (
+        f"🎯 <b>Daily Sensex Range (VIX {india_vix:.2f}):</b> "
+        f"<b>±{sensex_pts:,.1f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
+        f"🟢 <b>Support:</b> {sensex_close - sensex_pts:,.2f} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {sensex_close + sensex_pts:,.2f} &nbsp;|&nbsp; "
+        f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sensex_close - sensex_pts * 0.5:,.2f} – {sensex_close + sensex_pts * 0.5:,.2f}"
     )
 
     mode_tag = "WEEKEND GLOBAL & NEWS PULSE" if IS_WEEKEND else "LIVE NEWS & MEDIA PULSE"
@@ -1034,7 +1049,7 @@ def build_next_day_verdict(df_day: pd.DataFrame, nifty_close: float, india_vix: 
         f"Moneycontrol • Bloomberg • Reuters • ET • Dhan • FYERS • TV/YouTube &nbsp;|&nbsp; "
         f"<i>Latest ({news_summary['top_source']}):</i> {news_summary['top_headline']}"
     )
-    return headline, css, detail, vix_range_html, news_strip_html
+    return headline, css, detail, nifty_vix_html, sensex_vix_html, news_strip_html
 
 
 def _fmt_k(val: float) -> str:
@@ -1379,6 +1394,7 @@ mkt_lookup = {m["Name"]: m for m in live_markets}
 vix_live, _ = fetch_yahoo_quote("^INDIAVIX")
 default_vix = round(vix_live, 2) if vix_live else 12.66
 default_nifty = round(mkt_lookup["Nifty 50"]["Price"], 2)
+default_sensex = round(mkt_lookup["Sensex"]["Price"], 2)
 
 nifty_hist_df = fetch_yahoo_ohlc_history("^NSEI", range_str="6mo")
 vix_hist_df = fetch_yahoo_ohlc_history("^INDIAVIX", range_str="6mo")
@@ -1387,6 +1403,7 @@ with st.sidebar:
     st.divider()
     india_vix_val = st.number_input("India VIX", value=default_vix, step=0.10)
     nifty_close_val = st.number_input("Nifty 50 Reference", value=default_nifty, step=10.0)
+    sensex_close_val = st.number_input("Sensex Reference", value=default_sensex, step=50.0)
 
 df_all = compute_metrics(raw_df)
 valid_dates = sorted(df_all["Date"].unique())[1:]
@@ -1405,7 +1422,7 @@ df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df
 
 
 # -----------------------------------------------------------------------------
-# 5. COMPACT BOLD HEADLINE & NEXT-DAY BIAS BANNER (WITH VIX RANGE + LIVE NEWS)
+# 5. COMPACT BOLD HEADLINE & NEXT-DAY BIAS BANNER (NIFTY + SENSEX VIX RANGES)
 # -----------------------------------------------------------------------------
 status_pill = (
     '<span class="badge badge-wknd">🌙 WEEKEND GLOBAL & NEWS MODE</span>'
@@ -1419,19 +1436,20 @@ st.markdown(
 st.caption(
     f"Last Synced: **{NOW_IST.strftime('%d %b %Y, %I:%M:%S %p IST')}** ({refresh_label})  |  "
     f"OI Session: **{pd.Timestamp(selected_date).strftime('%d %b %Y (%a)')}**  |  "
-    f"Nifty 50: **{nifty_close_val:,.2f}** • India VIX: **{india_vix_val:.2f}** • "
+    f"Nifty 50: **{nifty_close_val:,.2f}** • Sensex: **{sensex_close_val:,.2f}** • India VIX: **{india_vix_val:.2f}** • "
     f"USD/INR: **₹{mkt_lookup['USD / INR']['Price']:.2f}**"
 )
 
-headline, css_class, detail_html, vix_range_html, news_strip_html = build_next_day_verdict(
-    df_today, nifty_close_val, india_vix_val, news_summary
+headline, css_class, detail_html, nifty_vix_html, sensex_vix_html, news_strip_html = build_next_day_verdict(
+    df_today, nifty_close_val, sensex_close_val, india_vix_val, news_summary
 )
 st.markdown(
     f"""
     <div class="bias-banner {css_class}">
         <div style="font-size: 1.08rem; font-weight: 800; margin-bottom: 4px;">{headline}</div>
         <div style="font-size: 0.9rem; line-height: 1.45;">{detail_html}</div>
-        <div class="vix-strip">{vix_range_html}</div>
+        <div class="vix-strip">{nifty_vix_html}</div>
+        <div class="vix-strip">{sensex_vix_html}</div>
         <div class="vix-strip">{news_strip_html}</div>
     </div>
     """,
@@ -1502,10 +1520,10 @@ with st.expander("📰 Full Index & Asset Sentiment Flow Matrix (Retail • News
 
 
 # -----------------------------------------------------------------------------
-# SECTION 2: 3M / 1M CORRELATION, VIX RANGE TABLES, MASTER TABLE & EXCEL EXPORT
+# SECTION 2: 3M / 1M CORRELATION, VIX RANGE TABLES (NIFTY + SENSEX) & EXCEL EXPORT
 # -----------------------------------------------------------------------------
 st.markdown(
-    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty OHLC & VIX Range Master Table ({oi_window_choice})</div>',
+    f'<div class="section-header">2. FII, Prop & Retail Correlation + Daily Nifty & Sensex VIX Range Master Table ({oi_window_choice})</div>',
     unsafe_allow_html=True,
 )
 
@@ -1531,11 +1549,12 @@ if not df_study.empty and study_stats:
         hide_index=True,
     )
 
+    # Nifty 50 VIX Expected Range Tables
     df_vix_tf, df_vix_sd = build_vix_expected_range_tables(nifty_close_val, india_vix_val)
     st.markdown(f"**🎯 Nifty 50 Expected Range as per India VIX ({india_vix_val:.2f}) — Base Nifty: {nifty_close_val:,.2f}**")
     vt1, vt2 = st.columns(2)
     with vt1:
-        st.caption("**By Timeframe (1 SD / ~68% Probability)**")
+        st.caption("**Nifty 50 — By Timeframe (1 SD / ~68% Probability)**")
         st.dataframe(
             df_vix_tf.style.format({
                 "Expected Move (%)": "±{:.2f}%",
@@ -1547,9 +1566,37 @@ if not df_study.empty and study_stats:
             hide_index=True,
         )
     with vt2:
-        st.caption("**Intraday Volatility Bands (Trading-Day VIX / √252)**")
+        st.caption("**Nifty 50 — Intraday Volatility Bands (VIX / √252)**")
         st.dataframe(
             df_vix_sd.style.format({
+                "Points from Close (±)": "±{:,.1f}",
+                "Downside Level (Support / PE)": "{:,.2f}",
+                "Upside Level (Resistance / CE)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    # Sensex VIX Expected Range Tables (Right below Nifty 50)
+    df_sensex_vix_tf, df_sensex_vix_sd = build_vix_expected_range_tables(sensex_close_val, india_vix_val)
+    st.markdown(f"**🎯 Sensex Expected Range as per India VIX ({india_vix_val:.2f}) — Base Sensex: {sensex_close_val:,.2f}**")
+    svt1, svt2 = st.columns(2)
+    with svt1:
+        st.caption("**Sensex — By Timeframe (1 SD / ~68% Probability)**")
+        st.dataframe(
+            df_sensex_vix_tf.style.format({
+                "Expected Move (%)": "±{:.2f}%",
+                "Expected Pts (±)": "±{:,.1f}",
+                "Lower Range (Support)": "{:,.2f}",
+                "Upper Range (Resistance)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+    with svt2:
+        st.caption("**Sensex — Intraday Volatility Bands (VIX / √252)**")
+        st.dataframe(
+            df_sensex_vix_sd.style.format({
                 "Points from Close (±)": "±{:,.1f}",
                 "Downside Level (Support / PE)": "{:,.2f}",
                 "Upside Level (Resistance / CE)": "{:,.2f}",
@@ -1586,15 +1633,19 @@ if not df_study.empty and study_stats:
         "Follow_Verdict": "Result",
     })
 
-    excel_bytes = export_study_to_excel(display_study, df_corr, df_all, df_vix_tf, df_vix_sd)
+    excel_bytes = export_study_to_excel(
+        display_study, df_corr, df_all,
+        df_vix_tf, df_vix_sd,
+        df_sensex_vix_tf, df_sensex_vix_sd,
+    )
     hdr_l, hdr_r = st.columns([2.2, 1])
     with hdr_l:
         st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty OHLC & VIX Expected Range vs. Big Player OI**")
     with hdr_r:
         st.download_button(
-            "📥 Export Master + VIX Range (.xlsx)",
+            "📥 Export Master + Nifty & Sensex VIX (.xlsx)",
             data=excel_bytes,
-            file_name=f"PASR_Nifty_VIX_Range_OI_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
+            file_name=f"PASR_Nifty_Sensex_VIX_OI_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
         )
