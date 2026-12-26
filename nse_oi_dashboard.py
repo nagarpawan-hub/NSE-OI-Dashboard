@@ -357,6 +357,143 @@ st.markdown(
         .strategy-table tr:last-child td { border-bottom: none; }
         .strategy-table tr:nth-child(even) { background-color: #0f1a31; }
         .strat-name { font-weight: 800; color: #f8fafc; }
+
+        /* --- HIGH-CONTRAST DARK OVERRIDES FOR ALL NATIVE STREAMLIT WIDGETS --- */
+        header[data-testid="stHeader"] {
+            background-color: #060b16 !important;
+            color: #f8fafc !important;
+        }
+        header[data-testid="stHeader"] button,
+        header[data-testid="stHeader"] svg {
+            color: #e2e8f0 !important;
+            fill: #e2e8f0 !important;
+        }
+
+        /* Expander headers & body (fixes faint text on white header bar) */
+        div[data-testid="stExpander"] {
+            background-color: #0b1324 !important;
+            border: 1px solid #334155 !important;
+            border-radius: 10px !important;
+            overflow: hidden;
+        }
+        div[data-testid="stExpander"] details {
+            background-color: #0b1324 !important;
+            border: none !important;
+        }
+        div[data-testid="stExpander"] summary,
+        div[data-testid="stExpander"] summary:hover,
+        .streamlit-expanderHeader {
+            background-color: #13203b !important;
+            color: #f8fafc !important;
+            font-weight: 700 !important;
+            border-bottom: 1px solid #1e3a5f !important;
+        }
+        div[data-testid="stExpander"] summary p,
+        div[data-testid="stExpander"] summary span,
+        div[data-testid="stExpander"] summary div {
+            color: #f8fafc !important;
+            font-weight: 700 !important;
+        }
+        div[data-testid="stExpander"] summary svg {
+            color: #38bdf8 !important;
+            fill: #38bdf8 !important;
+        }
+        div[data-testid="stExpanderDetails"] {
+            background-color: #0b1324 !important;
+            color: #e2e8f0 !important;
+        }
+
+        /* General text, captions, labels */
+        .stApp p, .stApp li, .stApp label,
+        div[data-testid="stMarkdownContainer"] p,
+        div[data-testid="stMarkdownContainer"] strong {
+            color: #f1f5f9;
+        }
+        div[data-testid="stCaptionContainer"] p,
+        .stCaption {
+            color: #cbd5e1 !important;
+        }
+
+        /* Buttons & Download Buttons */
+        div[data-testid="stButton"] > button,
+        div[data-testid="stDownloadButton"] > button {
+            background-color: #0f2942 !important;
+            color: #f8fafc !important;
+            border: 1px solid #0ea5e9 !important;
+            font-weight: 700 !important;
+            border-radius: 8px !important;
+        }
+        div[data-testid="stButton"] > button:hover,
+        div[data-testid="stDownloadButton"] > button:hover {
+            background-color: #0369a1 !important;
+            color: #ffffff !important;
+            border-color: #38bdf8 !important;
+        }
+        div[data-testid="stButton"] > button p,
+        div[data-testid="stDownloadButton"] > button p {
+            color: #f8fafc !important;
+        }
+
+        /* Tabs */
+        button[data-baseweb="tab"] {
+            background-color: #0d1629 !important;
+            color: #cbd5e1 !important;
+            border-radius: 8px 8px 0 0 !important;
+            padding: 8px 14px !important;
+        }
+        button[data-baseweb="tab"][aria-selected="true"] {
+            background-color: #13203b !important;
+            color: #38bdf8 !important;
+            border-bottom: 2px solid #38bdf8 !important;
+        }
+        button[data-baseweb="tab"] p {
+            color: inherit !important;
+            font-weight: 700 !important;
+        }
+
+        /* Inputs, Number Inputs & Selectboxes */
+        div[data-baseweb="select"] > div,
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="base-input"] {
+            background-color: #0f172a !important;
+            color: #f8fafc !important;
+            border-color: #334155 !important;
+        }
+        div[data-baseweb="select"] span,
+        div[data-baseweb="select"] div,
+        div[data-baseweb="input"] input,
+        div[data-baseweb="base-input"] input {
+            color: #f8fafc !important;
+            -webkit-text-fill-color: #f8fafc !important;
+        }
+        div[data-baseweb="select"] svg {
+            fill: #38bdf8 !important;
+            color: #38bdf8 !important;
+        }
+        ul[data-baseweb="menu"],
+        div[data-baseweb="popover"] > div {
+            background-color: #0f172a !important;
+            border: 1px solid #334155 !important;
+        }
+        li[role="option"] {
+            background-color: #0f172a !important;
+            color: #f8fafc !important;
+        }
+        li[role="option"]:hover,
+        li[role="option"][aria-selected="true"] {
+            background-color: #1e3a5f !important;
+            color: #38bdf8 !important;
+        }
+
+        /* Radio buttons & Alerts */
+        div[data-testid="stRadio"] label p {
+            color: #f1f5f9 !important;
+        }
+        div[data-testid="stAlert"] {
+            background-color: #101b33 !important;
+            color: #f1f5f9 !important;
+            border: 1px solid #334155 !important;
+        }
     </style>
     """,
     unsafe_allow_html=True,
