@@ -2062,4 +2062,634 @@ st.markdown(
             <div style="font-size:0.76rem; display:flex; justify-content:space-between;"><span>Call Long Share</span><b>{inst_call_pct}%</b></div>
             <div class="bar-track"><div class="bar-fill-green" style="width:{inst_call_pct}%;"></div></div>
             <div style="font-size:0.76rem; display:flex; justify-content:space-between;"><span>Put Long Share</span><b>{inst_put_pct}%</b></div>
-            <div class="bar-track"><div class="bar-fill-red" style="width:{inst_put_pct}%;"></div
+            <div class="bar-track"><div class="bar-fill-red" style="width:{inst_put_pct}%;"></div></div>
+            <div style="font-size:0.72rem; color:#94a3b8;">Futures Build-up: <b style="color:#f8fafc;">{inst_buildup_lbl}</b></div>
+        </div>
+        <div class="tele-card">
+            <div class="tele-title">⚖️ PCR / OI Data (NIFTY)</div>
+            <div style="font-size:1.4rem; font-weight:900; color:#f8fafc;">{nifty_oc['pcr']:.2f} <span class="badge {'badge-bull' if nifty_oc['pcr'] >= 1.0 else 'badge-bear'}">{'Supportive' if nifty_oc['pcr'] >= 1.0 else 'Call Heavy'}</span></div>
+            <div style="font-size:0.74rem; color:#94a3b8; margin-top:6px;">
+                Total Call OI: <b style="color:#fca5a5;">{nifty_oc['tot_ce_oi']:,.0f}</b><br>
+                Total Put OI: <b style="color:#6ee7b7;">{nifty_oc['tot_pe_oi']:,.0f}</b>
+            </div>
+        </div>
+        <div class="tele-card">
+            <div class="tele-title">👥 Retail vs. Pro Institutional</div>
+            <div style="font-size:0.74rem; display:flex; justify-content:space-between;"><span>Retail CE / PE</span><b>{cli_ce_pct}% / {cli_pe_pct}% ({cli_skew_lbl})</b></div>
+            <div class="bar-track"><div class="bar-fill-cyan" style="width:{cli_ce_pct}%;"></div></div>
+            <div style="font-size:0.74rem; display:flex; justify-content:space-between; margin-top:4px;"><span>Pro Long / Short</span><b>{pro_long_pct}% / {pro_short_pct}%</b></div>
+            <div class="bar-track"><div class="bar-fill-green" style="width:{pro_long_pct}%;"></div></div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# -----------------------------------------------------------------------------
+# 8. NEXT-DAY BIAS BANNER (NIFTY + SENSEX VIX ENVELOPE + GLOBAL RISK WIRE)
+# -----------------------------------------------------------------------------
+headline, css_class, detail_html, nifty_vix_html, sensex_vix_html, news_strip_html = build_next_day_verdict(
+    df_today, nifty_close_val, sensex_close_val, india_vix_val, global_summary
+)
+st.markdown(
+    f"""
+    <div class="bias-banner {css_class}">
+        <div style="font-size: 1.08rem; font-weight: 800; margin-bottom: 4px;">{headline}</div>
+        <div style="font-size: 0.89rem; line-height: 1.45;">{detail_html}</div>
+        <div class="vix-strip">{nifty_vix_html}</div>
+        <div class="vix-strip">{sensex_vix_html}</div>
+        <div class="vix-strip">{news_strip_html}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# -----------------------------------------------------------------------------
+# SECTION 1: LIVE INDEX, COMMODITY, CRYPTO & GLOBAL SIGNAL CARDS (2x2 GRID)
+# -----------------------------------------------------------------------------
+st.markdown(
+    '<div class="section-header">1. Live Signal Cards — Indices, Commodities, Crypto & Global Risk (Score -10 to +10)</div>',
+    unsafe_allow_html=True,
+)
+
+def render_market_grid(items: list[dict]):
+    cards_html = []
+    for m in items:
+        sent = derive_channel_sentiments(m["Name"], m["Pct"], global_summary["avg_score"])
+        pct_cls = "badge-bull" if m["Pct"] >= 0 else "badge-bear"
+        score_color = "#34d399" if sent["Score10"] >= 1.8 else ("#f87171" if sent["Score10"] <= -1.8 else "#cbd5e1")
+        live_tag = "24/7 LIVE" if (m["Name"] == "Bitcoin (BTC)" and m["Live"]) else ("LIVE" if m["Live"] else "REF")
+        price_str = f"{m['Price']:,.4f}" if m["Name"] == "EUR / USD" else f"{m['Price']:,.2f}"
+        spark = make_sparkline_svg(sent["Score10"])
+        card = (
+            f'<div class="mkt-card {sent["CardCls"]}">'
+            f'<div>'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:3px;">'
+            f'<span style="font-weight:800;font-size:0.84rem;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{m["Name"].upper()}</span>'
+            f'<span class="badge badge-cyan">{live_tag}</span>'
+            f'</div>'
+            f'<div style="display:flex;justify-content:space-between;align-items:baseline;">'
+            f'<span style="font-size:1.32rem;font-weight:900;color:{score_color};">{sent["Score10"]:+.1f}</span>'
+            f'<span style="font-size:0.92rem;font-weight:700;color:#e2e8f0;">{price_str} <span style="font-size:0.66rem;color:#94a3b8;">{m["Unit"]}</span></span>'
+            f'</div>'
+            f'<div style="margin:3px 0;">'
+            f'<span class="badge {sent["Badge"]}">{sent["Overall"]}</span> '
+            f'<span class="badge {pct_cls}">{m["Pct"]:+.2f}%</span>'
+            f'</div>'
+            f'{spark}'
+            f'</div>'
+            f'<div style="font-size:0.69rem;color:#cbd5e1;line-height:1.32;border-top:1px solid #1e293b;padding-top:4px;">'
+            f'<b style="color:#7dd3fc;">Ret:</b> {sent["Retail"]}<br>'
+            f'<b style="color:#7dd3fc;">TV/YT:</b> {sent["News Channel"]}'
+            f'</div>'
+            f'</div>'
+        )
+        cards_html.append(card)
+    st.markdown(f'<div class="mkt-grid">{"".join(cards_html)}</div>', unsafe_allow_html=True)
+
+st.markdown("**Indian Indices (Nifty 50 • Sensex | Bank Nifty • Midcap Nifty | Fin Nifty • India VIX)**")
+render_market_grid([m for m in live_markets if m["Group"] == "Indian Indices"])
+
+st.markdown("**Core Macro & Crypto (Crude Oil • Gold | Silver • Bitcoin 24/7)**")
+render_market_grid([m for m in live_markets if m["Group"] == "Core Macro & Crypto"])
+
+st.markdown("**Global Markets & Forex (Nasdaq • Dow Jones | S&P 500 • WTI Crude | USD/INR • US VIX | DXY • EUR/USD)**")
+render_market_grid([m for m in live_markets if m["Group"] == "Global & Forex"])
+
+
+# -----------------------------------------------------------------------------
+# SECTION 2: GLOBAL NEWS & GEOPOLITICAL RISK + F&O STOCK WATCH (DETAILED AS PER GIF)
+# -----------------------------------------------------------------------------
+st.markdown(
+    '<div class="section-header">2. Global News & Geopolitical Risk Intelligence  |  F&O Stock Watch — Detailed Sentiment & News</div>',
+    unsafe_allow_html=True,
+)
+
+col_geo, col_fno = st.columns([1, 1.08])
+
+with col_geo:
+    live_lbl = "🟢 LIVE RSS STREAM" if global_summary["live"] else "⚪ FALLBACK WIRE"
+    st.markdown(
+        f"""
+        <div class="news-panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-weight:800; font-size:0.95rem; color:#38bdf8;">🌍 GLOBAL NEWS &amp; GEOPOLITICAL RISK INTELLIGENCE</span>
+                <span class="badge badge-cyan">{live_lbl}</span>
+            </div>
+            <div style="font-size:0.8rem; color:#cbd5e1; margin-bottom:10px;">
+                <b>{global_summary['count']} Live Alerts</b> &nbsp;|&nbsp;
+                Global Sentiment: <b style="color:{'#fca5a5' if global_summary['avg_score'] < 0 else '#6ee7b7'};">{global_summary['avg_score']:+.2f} ({global_summary['risk_label']})</b>
+            </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    rows_html = []
+    for a in global_alerts:
+        sc = a["Score"]
+        p_cls = "score-neg" if sc < -0.10 else ("score-pos" if sc > 0.10 else "score-neu")
+        rows_html.append(
+            f'<div class="news-row">'
+            f'<div class="score-pill {p_cls}">{sc:+.2f}</div>'
+            f'<div style="flex:1;">'
+            f'<div class="cat-tag">{a["Category"]}</div>'
+            f'<div style="font-size:0.82rem; color:#f1f5f9; font-weight:600; line-height:1.35;">{a["Headline"]}</div>'
+            f'<div style="font-size:0.71rem; color:#94a3b8; margin-top:2px;">{a["Source"]} • {a["Age"]}</div>'
+            f'</div>'
+            f'</div>'
+        )
+    st.markdown("".join(rows_html) + "</div>", unsafe_allow_html=True)
+
+with col_fno:
+    sec_pills = []
+    for sec_name, sec_val in sorted(sector_scores.items(), key=lambda x: abs(x[1]), reverse=True):
+        s_cls = "sector-bear" if sec_val <= -1.5 else ("sector-bull" if sec_val >= 1.5 else "sector-neut")
+        sec_pills.append(f'<span class="sector-pill {s_cls}">{sec_name} {sec_val:+.1f}</span>')
+
+    st.markdown(
+        f"""
+        <div class="news-panel">
+            <div style="font-weight:800; font-size:0.95rem; color:#38bdf8; margin-bottom:8px;">📊 F&amp;O STOCK WATCH — DETAILED SENTIMENT &amp; NEWS</div>
+            <div class="sector-strip">{"".join(sec_pills)}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    for idx, scard in enumerate(fno_stock_cards):
+        hl_count = len(scard["Headlines"])
+        top_hl = scard["Headlines"][0]["Headline"][:85] + "..." if hl_count else scard["Tag"]
+        exp_label = f"{scard['Symbol']}  |  {scard['Score10']:+.1f} {scard['Label']}  ({hl_count} headlines) — {scard['Sector']}"
+        with st.expander(exp_label, expanded=(idx < 2)):
+            st.caption(f"Sector: **{scard['Sector']}** • Source: **{'Live RSS' if scard['Live'] else 'Fallback'}** • {top_hl}")
+            hl_html = []
+            for h in scard["Headlines"]:
+                hsc = h["Score"]
+                p_cls = "score-neg" if hsc < -0.10 else ("score-pos" if hsc > 0.10 else "score-neu")
+                hl_html.append(
+                    f'<div class="news-row">'
+                    f'<div class="score-pill {p_cls}">{hsc:+.2f}</div>'
+                    f'<div style="flex:1;">'
+                    f'<div style="font-size:0.81rem; color:#f1f5f9; font-weight:600; line-height:1.35;">{h["Headline"]}</div>'
+                    f'<div style="font-size:0.7rem; color:#94a3b8; margin-top:2px;">{h["Source"]} • {h["Age"]}</div>'
+                    f'</div>'
+                    f'</div>'
+                )
+            st.markdown("".join(hl_html), unsafe_allow_html=True)
+
+with st.expander("➕ Score & Add Custom Headline / TV Ticker / YouTube / Dhan / FYERS Note"):
+    c_sc, c_txt = st.columns([1, 3])
+    with c_sc:
+        chosen_sc = st.selectbox("Category", ["INDIAN MARKETS", "F&O STOCK", "GEOPOLITICS", "ENERGY SECURITY", "CRYPTO 24/7"])
+    with c_txt:
+        headline_txt = st.text_input("Headline or Transcript Snippet", placeholder="e.g., Bloomberg reports crude drop; FYERS highlights Nifty support...")
+    if st.button("Analyze & Add Alert"):
+        if headline_txt.strip():
+            sc_val, sc_lbl = score_headline_numeric(headline_txt)
+            st.session_state["custom_narratives"].insert(
+                0, {"Category": chosen_sc, "Score": sc_val, "Sentiment": sc_lbl, "Headline": headline_txt.strip()}
+            )
+            st.success(f"Added with score {sc_val:+.2f} ({sc_lbl})")
+            st.rerun()
+
+if st.session_state["custom_narratives"]:
+    st.markdown("**📌 Your Custom Scored Alerts**")
+    for item in st.session_state["custom_narratives"]:
+        st.info(f"**[{item['Category']} • {item['Score']:+.2f} {item['Sentiment']}]** {item['Headline']}")
+
+
+# -----------------------------------------------------------------------------
+# SECTION 3: 3M / 1M CORRELATION, VIX RANGE TABLES (NIFTY + SENSEX) & EXCEL EXPORT
+# -----------------------------------------------------------------------------
+st.markdown(
+    f'<div class="section-header">3. FII, Prop & Retail Correlation + Daily Nifty & Sensex VIX Range Master Table ({oi_window_choice})</div>',
+    unsafe_allow_html=True,
+)
+
+if not df_study.empty and study_stats:
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Sessions Analyzed", f"{study_stats['total_days']} Days", "Live OHLC" if study_stats["live_candle"] else "Fallback OHLC")
+    k2.metric("Big Player Follow-Through", f"{study_stats['win_rate']}%", f"Directional: {study_stats['dir_rate']}%")
+    k3.metric("FII vs. Retail Corr (r)", f"FII: {study_stats['fii_corr']:+.2f}", f"Retail: {study_stats['ret_corr']:+.2f} | Prop: {study_stats['pro_corr']:+.2f}")
+    k4.metric("Avg Actual Day Range", f"{study_stats['avg_range']:,.1f} pts", f"VIX Exp: ±{study_stats['avg_vix_exp']:,.1f} pts")
+
+    st.markdown("**🔗 Correlation Matrix: Prior-Day (T-1) FII, Prop & Retail Positioning vs. Next-Day (T) Nifty 50 Movement**")
+    st.dataframe(
+        df_corr.style
+        .format({
+            "Fut 1D ROC Corr (r)": "{:+.2f}",
+            "Fut Net OI Corr (r)": "{:+.2f}",
+            "Opt Net (C-P) Corr (r)": "{:+.2f}",
+            "Next-Day Nifty Match %": "{:.1f}%",
+        })
+        .map(style_pos_neg, subset=["Fut 1D ROC Corr (r)", "Fut Net OI Corr (r)", "Opt Net (C-P) Corr (r)"])
+        .map(style_sentiment, subset=["Relationship with Nifty"]),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    df_vix_tf, df_vix_sd = build_vix_expected_range_tables(nifty_close_val, india_vix_val)
+    st.markdown(f"**🎯 Nifty 50 Expected Range as per India VIX ({india_vix_val:.2f}) — Base Nifty: {nifty_close_val:,.2f}**")
+    vt1, vt2 = st.columns(2)
+    with vt1:
+        st.caption("**Nifty 50 — By Timeframe (1 SD / ~68% Probability)**")
+        st.dataframe(
+            df_vix_tf.style.format({
+                "Expected Move (%)": "±{:.2f}%",
+                "Expected Pts (±)": "±{:,.1f}",
+                "Lower Range (Support)": "{:,.2f}",
+                "Upper Range (Resistance)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+    with vt2:
+        st.caption("**Nifty 50 — Intraday Volatility Bands (VIX / √252)**")
+        st.dataframe(
+            df_vix_sd.style.format({
+                "Points from Close (±)": "±{:,.1f}",
+                "Downside Level (Support / PE)": "{:,.2f}",
+                "Upside Level (Resistance / CE)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    df_sensex_vix_tf, df_sensex_vix_sd = build_vix_expected_range_tables(sensex_close_val, india_vix_val)
+    st.markdown(f"**🎯 Sensex Expected Range as per India VIX ({india_vix_val:.2f}) — Base Sensex: {sensex_close_val:,.2f}**")
+    svt1, svt2 = st.columns(2)
+    with svt1:
+        st.caption("**Sensex — By Timeframe (1 SD / ~68% Probability)**")
+        st.dataframe(
+            df_sensex_vix_tf.style.format({
+                "Expected Move (%)": "±{:.2f}%",
+                "Expected Pts (±)": "±{:,.1f}",
+                "Lower Range (Support)": "{:,.2f}",
+                "Upper Range (Resistance)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+    with svt2:
+        st.caption("**Sensex — Intraday Volatility Bands (VIX / √252)**")
+        st.dataframe(
+            df_sensex_vix_sd.style.format({
+                "Points from Close (±)": "±{:,.1f}",
+                "Downside Level (Support / PE)": "{:,.2f}",
+                "Upside Level (Resistance / CE)": "{:,.2f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    display_study = df_study[[
+        "OI_Date", "Date", "Prev_Close", "Open", "High", "Low", "Close", "Net_Chg_Pts",
+        "Prev_VIX", "VIX_Exp_Pts", "VIX_Lower", "VIX_Upper", "Day_Range_Pts", "Range_Status",
+        "BigPlayer_Bias", "FII_Fut_ROC", "Pro_Fut_ROC", "Client_Fut_ROC", "DII_Fut_ROC",
+        "Candle_Behavior", "Follow_Verdict",
+    ]].copy()
+    display_study["OI_Date"] = display_study["OI_Date"].dt.strftime("%d %b %Y")
+    display_study["Date"] = display_study["Date"].dt.strftime("%d %b %Y")
+    display_study = display_study.rename(columns={
+        "OI_Date": "CarryFwd From (T-1)",
+        "Date": "Trade Date (T)",
+        "Prev_Close": "Prev Close",
+        "Open": "Nifty Open",
+        "High": "Nifty High",
+        "Low": "Nifty Low",
+        "Close": "Nifty Close",
+        "Net_Chg_Pts": "Nifty Chg (Pts)",
+        "Prev_VIX": "India VIX",
+        "VIX_Exp_Pts": "VIX Range (±Pts)",
+        "VIX_Lower": "VIX Lower (Support)",
+        "VIX_Upper": "VIX Upper (Resistance)",
+        "Day_Range_Pts": "Actual Range (Pts)",
+        "Range_Status": "Range Status",
+        "BigPlayer_Bias": "Big Player Bias",
+        "FII_Fut_ROC": "FII Fut ROC",
+        "Pro_Fut_ROC": "Prop Fut ROC",
+        "Client_Fut_ROC": "Retail Fut ROC",
+        "DII_Fut_ROC": "DII Fut ROC",
+        "Candle_Behavior": "Candle Type",
+        "Follow_Verdict": "Result",
+    })
+
+    df_carryfwd_daily, df_latest_compare = build_carryfwd_comparison_tables(
+        df_study, df_today, df_comp, selected_date, compare_date
+    )
+
+    excel_bytes = export_study_to_excel(
+        display_study, df_corr, df_all,
+        df_vix_tf, df_vix_sd,
+        df_sensex_vix_tf, df_sensex_vix_sd,
+        df_carryfwd_daily, df_latest_compare,
+    )
+    hdr_l, hdr_r = st.columns([2.1, 1.1])
+    with hdr_l:
+        st.markdown("**📋 Easy-to-Read Master Table: Daily Nifty OHLC & VIX Range vs. Big Player OI**")
+    with hdr_r:
+        st.download_button(
+            "📥 Export CarryFwd + Master + VIX (.xlsx)",
+            data=excel_bytes,
+            file_name=f"PASR_CarryFwd_Nifty_VIX_OI_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+
+    st.dataframe(
+        display_study.style
+        .format({
+            "Prev Close": "{:,.1f}",
+            "Nifty Open": "{:,.1f}",
+            "Nifty High": "{:,.1f}",
+            "Nifty Low": "{:,.1f}",
+            "Nifty Close": "{:,.1f}",
+            "Nifty Chg (Pts)": "{:+,.1f}",
+            "India VIX": "{:.2f}",
+            "VIX Range (±Pts)": "{:,.0f}",
+            "VIX Lower (Support)": "{:,.1f}",
+            "VIX Upper (Resistance)": "{:,.1f}",
+            "Actual Range (Pts)": "{:,.0f}",
+            "FII Fut ROC": "{:+,.0f}",
+            "Prop Fut ROC": "{:+,.0f}",
+            "Retail Fut ROC": "{:+,.0f}",
+            "DII Fut ROC": "{:+,.0f}",
+        })
+        .map(style_pos_neg, subset=["Nifty Chg (Pts)", "FII Fut ROC", "Prop Fut ROC", "Retail Fut ROC", "DII Fut ROC"])
+        .map(style_sentiment, subset=["Range Status", "Big Player Bias", "Candle Type", "Result"]),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    with st.expander("📊 Carry-Forward Position Comparison (FII • Prop • Client • DII) vs. Next-Day Nifty Move (Included in Excel)"):
+        st.caption("**1. Latest Session vs. Last Date Trade — Carry-Forward Shift (Futures, Calls, Puts & Net Options)**")
+        latest_num_cols = [c for c in df_latest_compare.columns if c not in ("Participant", "Futures Stance", "Options Stance")]
+        st.dataframe(
+            df_latest_compare.style
+            .format({c: "{:+,.0f}" for c in latest_num_cols})
+            .map(style_pos_neg, subset=latest_num_cols)
+            .map(style_sentiment, subset=["Futures Stance", "Options Stance"]),
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.caption("**2. Daily Carry-Forward Positions (T-1) vs. Next-Day (T) Nifty OHLC & Movement (Full Table in `CarryFwd_vs_Nifty` Excel Sheet)**")
+        cf_preview_cols = [
+            "CarryFwd From (T-1)", "Trade Date (T)", "Nifty Close", "Nifty Chg (Pts)", "Day Range (Pts)",
+            "FII Fut CarryFwd", "FII Call CarryFwd", "FII Put CarryFwd",
+            "Prop Fut CarryFwd", "Client Fut CarryFwd", "DII Fut CarryFwd", "Trend Result",
+        ]
+        cf_num_cols = [
+            "Nifty Chg (Pts)", "FII Fut CarryFwd", "FII Call CarryFwd", "FII Put CarryFwd",
+            "Prop Fut CarryFwd", "Client Fut CarryFwd", "DII Fut CarryFwd",
+        ]
+        st.dataframe(
+            df_carryfwd_daily[cf_preview_cols].style
+            .format({
+                "Nifty Close": "{:,.1f}", "Nifty Chg (Pts)": "{:+,.1f}", "Day Range (Pts)": "{:,.0f}",
+                "FII Fut CarryFwd": "{:+,.0f}", "FII Call CarryFwd": "{:+,.0f}", "FII Put CarryFwd": "{:+,.0f}",
+                "Prop Fut CarryFwd": "{:+,.0f}", "Client Fut CarryFwd": "{:+,.0f}", "DII Fut CarryFwd": "{:+,.0f}",
+            })
+            .map(style_pos_neg, subset=cf_num_cols)
+            .map(style_sentiment, subset=["Trend Result"]),
+            use_container_width=True,
+            hide_index=True,
+        )
+else:
+    st.info("Not enough overlapping OI and Nifty candle sessions to build the 3-month correlation table.")
+
+
+# -----------------------------------------------------------------------------
+# SECTION 4: OPTION CHAIN HIGHEST OI LEGS & FII/DII CASH FLOW
+# -----------------------------------------------------------------------------
+st.markdown(
+    '<div class="section-header">4. Option Chain Highest OI Legs & FII / DII Cash Market Flow</div>',
+    unsafe_allow_html=True,
+)
+
+oc_col, cash_col = st.columns([1.35, 1])
+
+with oc_col:
+    oc_sym = st.selectbox("Select Index for Option Chain Highest OI Legs", ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"])
+    spot_map = {
+        "NIFTY": mkt_lookup["Nifty 50"]["Price"],
+        "BANKNIFTY": mkt_lookup["Bank Nifty"]["Price"],
+        "FINNIFTY": mkt_lookup["Fin Nifty"]["Price"],
+        "MIDCPNIFTY": mkt_lookup["Midcap Nifty"]["Price"],
+    }
+    oc = nifty_oc if oc_sym == "NIFTY" else fetch_nse_option_chain_top_oi(oc_sym, spot_fallback=spot_map[oc_sym])
+    oc_badge = "LIVE NSE" if oc["live"] else "ESTIMATED FALLBACK"
+    st.caption(f"**{oc['symbol']}** • Spot: **{oc['spot']:,.2f}** • Expiry: **{oc['expiry']}** • PCR: **{oc['pcr']:.2f}** ({oc_badge})")
+
+    c_leg1, c_leg2 = st.columns(2)
+    with c_leg1:
+        st.markdown("🔴 **Top 3 Call OI Legs (Resistance Wall)**")
+        st.dataframe(
+            oc["top_ce"].style.format({"Strike": "{:,.0f}", "Call OI": "{:,.0f}", "Call Chg OI": "{:+,.0f}", "Call LTP": "{:,.2f}"}),
+            use_container_width=True, hide_index=True,
+        )
+    with c_leg2:
+        st.markdown("🟢 **Top 3 Put OI Legs (Support Floor)**")
+        st.dataframe(
+            oc["top_pe"].style.format({"Strike": "{:,.0f}", "Put OI": "{:,.0f}", "Put Chg OI": "{:+,.0f}", "Put LTP": "{:,.2f}"}),
+            use_container_width=True, hide_index=True,
+        )
+
+with cash_col:
+    cash = fetch_fii_dii_cash_flow()
+    cash_badge = "LIVE NSE" if cash["live"] else "FALLBACK"
+    comb_cash = cash["fii_net"] + cash["dii_net"]
+    st.markdown(f"**💰 FII & DII Cash Flow (₹ Crores)** — *{cash['date']} ({cash_badge})*")
+    m1, m2 = st.columns(2)
+    m1.metric("FII Net Cash", f"₹{cash['fii_net']:+,.1f} Cr", f"Buy: {cash['fii_buy']:,.0f} | Sell: {cash['fii_sell']:,.0f}")
+    m2.metric("DII Net Cash", f"₹{cash['dii_net']:+,.1f} Cr", f"Buy: {cash['dii_buy']:,.0f} | Sell: {cash['dii_sell']:,.0f}")
+
+    cash_df = pd.DataFrame([
+        {"Institution": "FII / FPI", "Buy (₹ Cr)": cash["fii_buy"], "Sell (₹ Cr)": cash["fii_sell"], "Net (₹ Cr)": cash["fii_net"]},
+        {"Institution": "DII", "Buy (₹ Cr)": cash["dii_buy"], "Sell (₹ Cr)": cash["dii_sell"], "Net (₹ Cr)": cash["dii_net"]},
+        {"Institution": "Combined (FII+DII)", "Buy (₹ Cr)": cash["fii_buy"] + cash["dii_buy"], "Sell (₹ Cr)": cash["fii_sell"] + cash["dii_sell"], "Net (₹ Cr)": comb_cash},
+    ])
+    st.dataframe(
+        cash_df.style
+        .format({"Buy (₹ Cr)": "{:,.1f}", "Sell (₹ Cr)": "{:,.1f}", "Net (₹ Cr)": "{:+,.1f}"})
+        .map(style_pos_neg, subset=["Net (₹ Cr)"]),
+        use_container_width=True, hide_index=True,
+    )
+
+
+# -----------------------------------------------------------------------------
+# SECTION 5: NSE PARTICIPANT POSITIONING CARDS & FII/PROP PLAYBOOK
+# -----------------------------------------------------------------------------
+st.markdown('<div class="section-header">5. NSE Participant Positioning & FII/Prop Playbook</div>', unsafe_allow_html=True)
+
+card_cols = st.columns(4)
+for idx, p_key in enumerate(PARTICIPANTS):
+    row = df_today[df_today["Client Type"] == p_key].iloc[0]
+    bias_text, badge_cls = overall_participant_bias(row["Fut_Conclusion"], row["Opt_Conclusion"])
+    fut_arrow = "🟢" if sentiment_score(row["Fut_Conclusion"]) > 0 else ("🔴" if sentiment_score(row["Fut_Conclusion"]) < 0 else "⚪")
+    opt_arrow = "🟢" if sentiment_score(row["Opt_Conclusion"]) > 0 else ("🔴" if sentiment_score(row["Opt_Conclusion"]) < 0 else "⚪")
+    with card_cols[idx]:
+        st.markdown(
+            f"""
+            <div class="p-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <span style="font-size:0.96rem; font-weight:800; color:#f8fafc;">{DISPLAY_NAMES[p_key]}</span>
+                    <span class="badge {badge_cls}">{bias_text}</span>
+                </div>
+                <hr style="margin: 5px 0 8px 0; border: none; border-top: 1px solid #1e293b;">
+                <div style="font-size:0.82rem; margin-bottom:5px;">
+                    <b>{fut_arrow} Futures:</b> {row['Fut_Conclusion']}<br>
+                    <span style="color:#94a3b8;">Net: <b style="color:#f8fafc;">{row['Fut_Net_Pos']:+,.0f}</b> | 1D ROC: <b style="color:#f8fafc;">{row['Fut_ROC']:+,.0f}</b></span>
+                </div>
+                <div style="font-size:0.82rem;">
+                    <b>{opt_arrow} Options:</b> {row['Opt_Conclusion']}<br>
+                    <span style="color:#94a3b8;">Net Call: <b style="color:#f8fafc;">{row['Opt_Net_Call']:+,.0f}</b> | Net Put: <b style="color:#f8fafc;">{row['Opt_Net_Put']:+,.0f}</b></span>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+tab_st, tab_lt = st.tabs([
+    "⚡ Short-Term View (Daily Trade — FII & Prop 1D Flow)",
+    "🏛️ Long-Term View (Positional Net OI — 3 Strategies)",
+])
+
+with tab_st:
+    st_view = build_short_term_daily_view(df_today, nifty_close_val, india_vix_val)
+    st.markdown(
+        f"""
+        <div class="bias-banner {st_view['css']}" style="margin-bottom: 0.8rem;">
+            <div style="font-size: 1.02rem; font-weight: 800; margin-bottom: 4px;">{st_view['headline']}</div>
+            <div style="font-size: 0.88rem; line-height: 1.45;">{st_view['alignment_note']}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    sc1, sc2 = st.columns(2)
+    for col_box, p_data in [(sc1, st_view["fii"]), (sc2, st_view["pro"])]:
+        with col_box:
+            st.markdown(
+                f"""
+                <div class="p-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <span style="font-size:0.95rem; font-weight:800; color:#f8fafc;">{p_data['label']}</span>
+                        <span class="badge {p_data['badge']}">{p_data['bias']}</span>
+                    </div>
+                    <hr style="margin: 5px 0 8px 0; border: none; border-top: 1px solid #1e293b;">
+                    <div style="font-size:0.84rem; margin-bottom:4px;">
+                        <b>1D Futures Flow:</b> <b>{_fmt_k(p_data['fut_roc'])}</b> ({p_data['fut_action']})
+                    </div>
+                    <div style="font-size:0.84rem;">
+                        <b>1D Options Flow:</b> Call ROC <b>{_fmt_k(p_data['c_roc'])}</b> | Put ROC <b>{_fmt_k(p_data['p_roc'])}</b><br>
+                        <span style="color:#94a3b8;"><i>{p_data['opt_action']}</i></span>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+    st_rows = "".join(
+        f"<tr><td class='strat-name' style='width:24%;'>{s['Setup']}</td><td style='width:38%;'>{s['Trigger']}</td><td style='width:38%;'>{s['Plan']}</td></tr>"
+        for s in st_view["strategies"]
+    )
+    st.markdown(
+        f"""
+        <table class="strategy-table">
+            <thead><tr><th>Daily Trade Setup</th><th>Intraday Trigger / Entry</th><th>Execution Plan &amp; Risk Control</th></tr></thead>
+            <tbody>{st_rows}</tbody>
+        </table>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with tab_lt:
+    playbook = build_institutional_strategies(df_today, nifty_close_val, india_vix_val)
+    st.markdown(
+        f'<div class="bias-banner bias-neutral" style="margin-bottom:0.8rem;"><div style="font-size:0.9rem; line-height:1.5;">{playbook["vuln_summary"]}</div></div>',
+        unsafe_allow_html=True,
+    )
+    lt_rows = "".join(
+        f"<tr><td class='strat-name' style='width:24%;'>{s['Strategy']}</td><td style='width:38%;'>{s['Execution']}</td><td style='width:38%;'>{s['Outcome']}</td></tr>"
+        for s in playbook["strategies"]
+    )
+    st.markdown(
+        f"""
+        <table class="strategy-table">
+            <thead><tr><th>Strategy</th><th>How They Execute It</th><th>Who Wins &amp; How Retail Gets Trapped</th></tr></thead>
+            <tbody>{lt_rows}</tbody>
+        </table>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f'<div class="p-card" style="font-size:0.88rem; line-height:1.6;"><div style="font-weight:800; color:#38bdf8; margin-bottom:4px;">⏰ Opening Window Watch (9:15 AM – 9:45 AM)</div>{playbook["morning_watch"]}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+# -----------------------------------------------------------------------------
+# SECTION 6: SESSION-OVER-SESSION OI COMPARISON & DETAILED BREAKDOWN
+# -----------------------------------------------------------------------------
+st.markdown('<div class="section-header">6. Session-over-Session OI Comparison & Detailed Breakdown</div>', unsafe_allow_html=True)
+
+comp_merged = df_today[
+    ["Participant", "Fut_Net_Pos", "Fut_ROC", "Fut_Conclusion", "Opt_Net_Call", "Opt_Net_Put", "Opt_Conclusion"]
+].merge(
+    df_comp[["Participant", "Fut_Net_Pos", "Opt_Net_Call", "Opt_Net_Put"]],
+    on="Participant", suffixes=("", "_Compare"),
+)
+comp_merged["Fut Shift"] = comp_merged["Fut_Net_Pos"] - comp_merged["Fut_Net_Pos_Compare"]
+comp_merged["Call Shift"] = comp_merged["Opt_Net_Call"] - comp_merged["Opt_Net_Call_Compare"]
+
+display_comp = comp_merged[
+    ["Participant", "Fut_Net_Pos_Compare", "Fut_Net_Pos", "Fut Shift", "Fut_Conclusion", "Opt_Net_Call_Compare", "Opt_Net_Call", "Call Shift", "Opt_Conclusion"]
+].rename(columns={
+    "Fut_Net_Pos_Compare": f"Fut ({pd.Timestamp(compare_date).strftime('%d %b')})",
+    "Fut_Net_Pos": f"Fut ({pd.Timestamp(selected_date).strftime('%d %b')})",
+    "Fut_Conclusion": "Futures Conclusion",
+    "Opt_Net_Call_Compare": f"Calls ({pd.Timestamp(compare_date).strftime('%d %b')})",
+    "Opt_Net_Call": f"Calls ({pd.Timestamp(selected_date).strftime('%d %b')})",
+    "Opt_Conclusion": "Options Conclusion",
+})
+num_comp_cols = [c for c in display_comp.columns if c not in ("Participant", "Futures Conclusion", "Options Conclusion")]
+st.dataframe(
+    display_comp.style.format({c: "{:+,.0f}" for c in num_comp_cols}).map(style_pos_neg, subset=num_comp_cols).map(style_sentiment, subset=["Futures Conclusion", "Options Conclusion"]),
+    use_container_width=True, hide_index=True,
+)
+
+tab_fut, tab_opt, tab_raw = st.tabs(["📈 Index Futures Detail", "🎯 Index Options Detail", "📄 Raw Data & Export"])
+
+with tab_fut:
+    for df_s, lbl in [(df_today, f"Primary — {pd.Timestamp(selected_date).strftime('%d %b %Y')}"), (df_comp, f"Comparison — {pd.Timestamp(compare_date).strftime('%d %b %Y')}")]:
+        st.caption(f"**{lbl}**")
+        t = df_s[["Participant", "Future Index Long", "Future Index Short", "Fut_LS_Ratio", "Fut_Net_Pos", "Fut_Fresh_Long", "Fut_Fresh_Short", "Fut_ROC", "Fut_Conclusion"]].rename(
+            columns={"Future Index Long": "Long", "Future Index Short": "Short", "Fut_LS_Ratio": "L/S Ratio", "Fut_Net_Pos": "Net (L-S)", "Fut_Fresh_Long": "Fresh Long", "Fut_Fresh_Short": "Fresh Short", "Fut_ROC": "ROC (L-S)", "Fut_Conclusion": "Conclusion"}
+        )
+        st.dataframe(
+            t.style.format({"Long": "{:,.0f}", "Short": "{:,.0f}", "L/S Ratio": "{:.2f}", "Net (L-S)": "{:+,.0f}", "Fresh Long": "{:+,.0f}", "Fresh Short": "{:+,.0f}", "ROC (L-S)": "{:+,.0f}"})
+            .map(style_pos_neg, subset=["Net (L-S)", "Fresh Long", "Fresh Short", "ROC (L-S)"])
+            .map(style_sentiment, subset=["Conclusion"]),
+            use_container_width=True, hide_index=True,
+        )
+
+with tab_opt:
+    for df_s, lbl in [(df_today, f"Primary — {pd.Timestamp(selected_date).strftime('%d %b %Y')}"), (df_comp, f"Comparison — {pd.Timestamp(compare_date).strftime('%d %b %Y')}")]:
+        st.caption(f"**{lbl}**")
+        t = df_s[["Participant", "Opt_Call_ROC", "Opt_Net_Call", "Opt_Put_ROC", "Opt_Net_Put", "Opt_Net_Pos", "Opt_Conclusion"]].rename(
+            columns={"Opt_Call_ROC": "Call ROC", "Opt_Net_Call": "Net Call", "Opt_Put_ROC": "Put ROC", "Opt_Net_Put": "Net Put", "Opt_Net_Pos": "Net Pos (C-P)", "Opt_Conclusion": "Conclusion"}
+        )
+        st.dataframe(
+            t.style.format({"Call ROC": "{:+,.0f}", "Net Call": "{:+,.0f}", "Put ROC": "{:+,.0f}", "Net Put": "{:+,.0f}", "Net Pos (C-P)": "{:+,.0f}"})
+            .map(style_pos_neg, subset=["Call ROC", "Net Call", "Put ROC", "Net Put", "Net Pos (C-P)"])
+            .map(style_sentiment, subset=["Conclusion"]),
+            use_container_width=True, hide_index=True,
+        )
+
+with tab_raw:
+    st.dataframe(df_all.sort_values(["Date", "Participant"], ascending=[False, True]), use_container_width=True, hide_index=True)
+    st.download_button(
+        "⬇️ Download Processed NSE OI Data (CSV)",
+        data=df_all.to_csv(index=False).encode("utf-8"),
+        file_name=f"nse_participant_oi_{pd.Timestamp(selected_date).strftime('%Y%m%d')}.csv",
+        mime="text/csv",
+    )
