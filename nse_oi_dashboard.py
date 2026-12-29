@@ -892,28 +892,108 @@ def fetch_yahoo_quote(symbol: str) -> tuple[float | None, float | None]:
     return None, None
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
-def fetch_yahoo_ohlc_history(symbol: str, range_str: str = "6mo") -> pd.DataFrame:
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range={range_str}"
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+def _parse_yahoo_chart_df(result: dict) -> pd.DataFrame:
+    ts = result.get("timestamp", []) or []
+    q = result.get("indicators", {}).get("quote", [{}])[0]
+    rows_df = pd.DataFrame()
+    if ts:
+        df = pd.DataFrame({
+            "Date": pd.to_datetime(ts, unit="s", utc=True).tz_convert("Asia/Kolkata").normalize().tz_localize(None),
+            "Open": pd.to_numeric(q.get("open"), errors="coerce"),
+            "High": pd.to_numeric(q.get("high"), errors="coerce"),
+            "Low": pd.to_numeric(q.get("low"), errors="coerce"),
+            "Close": pd.to_numeric(q.get("close"), errors="coerce"),
+        })
+        df = df.dropna(subset=["Close"]).copy()
+        df["Open"] = df["Open"].fillna(df["Close"])
+        df["High"] = df["High"].fillna(df[["Open", "Close"]].max(axis=1))
+        df["Low"] = df["Low"].fillna(df[["Open", "Close"]].min(axis=1))
+        rows_df = df
+
+    meta = result.get("meta", {}) or {}
+    rm_time = meta.get("regularMarketTime")
+    rm_price = meta.get("regularMarketPrice")
+    if rm_time and rm_price is not None:
+        m_date = pd.to_datetime(int(rm_time), unit="s", utc=True).tz_convert("Asia/Kolkata").normalize().tz_localize(None)
+        m_close = float(rm_price)
+        m_open = float(meta.get("regularMarketOpen") or meta.get("chartPreviousClose") or m_close)
+        m_high = float(meta.get("regularMarketDayHigh") or max(m_open, m_close))
+        m_low = float(meta.get("regularMarketDayLow") or min(m_open, m_close))
+        meta_row = pd.DataFrame([{
+            "Date": m_date, "Open": m_open, "High": m_high, "Low": m_low, "Close": m_close,
+        }])
+        rows_df = pd.concat([rows_df, meta_row], ignore_index=True) if not rows_df.empty else meta_row
+
+    if rows_df.empty:
+        return pd.DataFrame()
+    return rows_df.drop_duplicates(subset=["Date"], keep="last").sort_values("Date").reset_index(drop=True)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_nse_live_index_bars() -> dict:
+    """Fetches official latest daily OHLC for NIFTY 50 and INDIA VIX directly from NSE allIndices API."""
+    session = _create_nse_session()
+    out = {}
     try:
-        resp = requests.get(url, headers=headers, timeout=8)
+        resp = session.get("https://www.nseindia.com/api/allIndices", timeout=8)
         if resp.status_code == 200:
-            result = resp.json()["chart"]["result"][0]
-            ts = result.get("timestamp", [])
-            q = result["indicators"]["quote"][0]
-            df = pd.DataFrame({
-                "Date": pd.to_datetime(ts, unit="s", utc=True).tz_convert("Asia/Kolkata").normalize().tz_localize(None),
-                "Open": q.get("open"),
-                "High": q.get("high"),
-                "Low": q.get("low"),
-                "Close": q.get("close"),
-            }).dropna()
-            df = df.drop_duplicates(subset=["Date"]).sort_values("Date").reset_index(drop=True)
-            return df
+            payload = resp.json()
+            ts_str = payload.get("timestamp", "")
+            dt = pd.to_datetime(ts_str, dayfirst=True, errors="coerce")
+            if pd.isna(dt):
+                dt = pd.Timestamp(datetime.now(IST).date())
+            else:
+                dt = dt.normalize()
+            for item in payload.get("data", []):
+                idx_name = str(item.get("index", "")).upper().strip()
+                if idx_name in ("NIFTY 50", "INDIA VIX"):
+                    last_v = pd.to_numeric(item.get("last"), errors="coerce")
+                    if pd.notna(last_v) and float(last_v) > 0:
+                        o = pd.to_numeric(item.get("open"), errors="coerce")
+                        h = pd.to_numeric(item.get("high"), errors="coerce")
+                        l = pd.to_numeric(item.get("low"), errors="coerce")
+                        c = float(last_v)
+                        o = float(o) if pd.notna(o) and float(o) > 0 else c
+                        h = float(h) if pd.notna(h) and float(h) > 0 else max(o, c)
+                        l = float(l) if pd.notna(l) and float(l) > 0 else min(o, c)
+                        out[idx_name] = pd.DataFrame([{"Date": dt, "Open": o, "High": h, "Low": l, "Close": c}])
     except Exception:
         pass
-    return pd.DataFrame()
+    return out
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_yahoo_ohlc_history(symbol: str, range_str: str = "6mo") -> pd.DataFrame:
+    """
+    Fetches 6mo + 5d daily OHLC from Yahoo Finance (with meta-bar recovery) and
+    merges NSE official latest daily bar for NIFTY 50 / INDIA VIX so the newest
+    trading session is never dropped or delayed.
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    frames = []
+    for rng in (range_str, "5d"):
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range={rng}"
+        try:
+            resp = requests.get(url, headers=headers, timeout=8)
+            if resp.status_code == 200:
+                res_list = resp.json().get("chart", {}).get("result") or []
+                if res_list:
+                    parsed = _parse_yahoo_chart_df(res_list[0])
+                    if not parsed.empty:
+                        frames.append(parsed)
+        except Exception:
+            pass
+
+    if symbol in ("^NSEI", "^INDIAVIX"):
+        nse_bars = fetch_nse_live_index_bars()
+        nse_key = "NIFTY 50" if symbol == "^NSEI" else "INDIA VIX"
+        if nse_key in nse_bars:
+            frames.append(nse_bars[nse_key])
+
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True)
+    return df.drop_duplicates(subset=["Date"], keep="last").sort_values("Date").reset_index(drop=True)
 
 
 @st.cache_data(ttl=180, show_spinner=False)
@@ -959,10 +1039,10 @@ def fetch_all_live_markets() -> list[dict]:
     return results
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def fetch_nse_oi_history(num_trading_days: int = 66, end_date: datetime = None) -> pd.DataFrame:
     if end_date is None:
-        end_date = datetime.now()
+        end_date = datetime.now(IST).replace(tzinfo=None)
 
     session = _create_nse_session()
     frames = []
@@ -1524,12 +1604,118 @@ def build_vix_expected_range_tables(spot: float, vix: float) -> tuple[pd.DataFra
     return df_tf, df_sd
 
 
+def _next_business_day(dt_val) -> pd.Timestamp:
+    d = pd.Timestamp(dt_val) + pd.Timedelta(days=1)
+    while d.weekday() >= 5:
+        d += pd.Timedelta(days=1)
+    return d
+
+
+def build_pending_carryfwd_rows(
+    df_study: pd.DataFrame,
+    df_today: pd.DataFrame,
+    selected_date,
+    nifty_close: float,
+    india_vix: float,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    If the latest OI session (selected_date) has not yet been traded on the next day,
+    creates a top 'Next Session (Pending)' row for both CarryFwd_vs_Nifty and
+    Daily_OI_vs_Candle so the latest carry-forward setup always appears at Row 1.
+    """
+    sel_ts = pd.Timestamp(selected_date).normalize()
+    if not df_study.empty and sel_ts in set(df_study["OI_Date"].dt.normalize()):
+        return pd.DataFrame(), pd.DataFrame()
+
+    sub = df_today.set_index("Client Type")
+    if not {"FII", "Pro", "Client"}.issubset(sub.index):
+        return pd.DataFrame(), pd.DataFrame()
+
+    def _p_bias(p_name: str) -> str:
+        if p_name not in sub.index:
+            return "N/A"
+        lbl, _ = overall_participant_bias(sub.loc[p_name, "Fut_Conclusion"], sub.loc[p_name, "Opt_Conclusion"])
+        return lbl
+
+    fii_s = sentiment_score(sub.loc["FII", "Fut_Conclusion"]) + sentiment_score(sub.loc["FII", "Opt_Conclusion"])
+    pro_s = sentiment_score(sub.loc["Pro", "Fut_Conclusion"]) + sentiment_score(sub.loc["Pro", "Opt_Conclusion"])
+    smart = fii_s + pro_s
+    bp_bias = "Bullish" if smart >= 2 else ("Bearish" if smart <= -2 else ("Mild Bullish" if smart == 1 else ("Mild Bearish" if smart == -1 else "Mixed / Sideways")))
+
+    vix_pts = nifty_close * (india_vix / 100.0) / math.sqrt(252)
+    next_dt_str = f"{_next_business_day(sel_ts).strftime('%d %b %Y')} (Next)"
+    sel_str = sel_ts.strftime("%d %b %Y")
+
+    cf_pending = pd.DataFrame([{
+        "CarryFwd From (T-1)": sel_str,
+        "Trade Date (T)": next_dt_str,
+        "Prev Close": round(nifty_close, 2),
+        "Nifty Open": None,
+        "Nifty High": None,
+        "Nifty Low": None,
+        "Nifty Close": None,
+        "Nifty Chg (Pts)": None,
+        "Day Range (Pts)": None,
+        "India VIX": round(india_vix, 2),
+        "VIX Range (±Pts)": round(vix_pts, 1),
+        "FII Fut CarryFwd": float(sub.loc["FII", "Fut_Net_Pos"]),
+        "FII Fut 1D Chg": float(sub.loc["FII", "Fut_ROC"]) if pd.notna(sub.loc["FII", "Fut_ROC"]) else 0.0,
+        "FII Call CarryFwd": float(sub.loc["FII", "Opt_Net_Call"]),
+        "FII Put CarryFwd": float(sub.loc["FII", "Opt_Net_Put"]),
+        "FII Bias": _p_bias("FII"),
+        "Prop Fut CarryFwd": float(sub.loc["Pro", "Fut_Net_Pos"]),
+        "Prop Fut 1D Chg": float(sub.loc["Pro", "Fut_ROC"]) if pd.notna(sub.loc["Pro", "Fut_ROC"]) else 0.0,
+        "Prop Call CarryFwd": float(sub.loc["Pro", "Opt_Net_Call"]),
+        "Prop Put CarryFwd": float(sub.loc["Pro", "Opt_Net_Put"]),
+        "Prop Bias": _p_bias("Pro"),
+        "Client Fut CarryFwd": float(sub.loc["Client", "Fut_Net_Pos"]),
+        "Client Fut 1D Chg": float(sub.loc["Client", "Fut_ROC"]) if pd.notna(sub.loc["Client", "Fut_ROC"]) else 0.0,
+        "Client Call CarryFwd": float(sub.loc["Client", "Opt_Net_Call"]),
+        "Client Put CarryFwd": float(sub.loc["Client", "Opt_Net_Put"]),
+        "Client Bias": _p_bias("Client"),
+        "DII Fut CarryFwd": float(sub.loc["DII", "Fut_Net_Pos"]) if "DII" in sub.index else 0.0,
+        "DII Fut 1D Chg": float(sub.loc["DII", "Fut_ROC"]) if ("DII" in sub.index and pd.notna(sub.loc["DII", "Fut_ROC"])) else 0.0,
+        "DII Call CarryFwd": float(sub.loc["DII", "Opt_Net_Call"]) if "DII" in sub.index else 0.0,
+        "DII Put CarryFwd": float(sub.loc["DII", "Opt_Net_Put"]) if "DII" in sub.index else 0.0,
+        "DII Bias": _p_bias("DII"),
+        "Next-Day Candle": "Pending Next Session",
+        "Trend Result": "⏳ Active CarryFwd",
+    }])
+
+    master_pending = pd.DataFrame([{
+        "CarryFwd From (T-1)": sel_str,
+        "Trade Date (T)": next_dt_str,
+        "Prev Close": round(nifty_close, 2),
+        "Nifty Open": None,
+        "Nifty High": None,
+        "Nifty Low": None,
+        "Nifty Close": None,
+        "Nifty Chg (Pts)": None,
+        "India VIX": round(india_vix, 2),
+        "VIX Range (±Pts)": round(vix_pts, 1),
+        "VIX Lower (Support)": round(nifty_close - vix_pts, 2),
+        "VIX Upper (Resistance)": round(nifty_close + vix_pts, 2),
+        "Actual Range (Pts)": None,
+        "Range Status": "Pending",
+        "Big Player Bias": bp_bias,
+        "FII Fut ROC": float(sub.loc["FII", "Fut_ROC"]) if pd.notna(sub.loc["FII", "Fut_ROC"]) else 0.0,
+        "Prop Fut ROC": float(sub.loc["Pro", "Fut_ROC"]) if pd.notna(sub.loc["Pro", "Fut_ROC"]) else 0.0,
+        "Retail Fut ROC": float(sub.loc["Client", "Fut_ROC"]) if pd.notna(sub.loc["Client", "Fut_ROC"]) else 0.0,
+        "DII Fut ROC": float(sub.loc["DII", "Fut_ROC"]) if ("DII" in sub.index and pd.notna(sub.loc["DII", "Fut_ROC"])) else 0.0,
+        "Candle Type": "Pending Next Session",
+        "Result": "⏳ Active CarryFwd",
+    }])
+    return cf_pending, master_pending
+
+
 def build_carryfwd_comparison_tables(
     df_study: pd.DataFrame,
     df_today: pd.DataFrame,
     df_comp: pd.DataFrame,
     selected_date,
     compare_date,
+    nifty_close: float = None,
+    india_vix: float = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Builds:
@@ -1623,6 +1809,10 @@ def build_carryfwd_comparison_tables(
         "Opt Net Shift": "Opt Net Shift (1D)",
         "Opt_Conclusion": "Options Stance",
     })
+    if nifty_close is not None and india_vix is not None:
+        cf_pending, _ = build_pending_carryfwd_rows(df_study, df_today, selected_date, nifty_close, india_vix)
+        if not cf_pending.empty:
+            df_cf = pd.concat([cf_pending, df_cf], ignore_index=True)
     return df_cf, df_latest
 
 
@@ -2716,8 +2906,15 @@ if not df_study.empty and study_stats:
         "Follow_Verdict": "Result",
     })
 
+    _, master_pending = build_pending_carryfwd_rows(
+        df_study, df_today, selected_date, nifty_close_val, india_vix_val
+    )
+    if not master_pending.empty:
+        display_study = pd.concat([master_pending, display_study], ignore_index=True)
+
     df_carryfwd_daily, df_latest_compare = build_carryfwd_comparison_tables(
-        df_study, df_today, df_comp, selected_date, compare_date
+        df_study, df_today, df_comp, selected_date, compare_date,
+        nifty_close=nifty_close_val, india_vix=india_vix_val,
     )
 
     excel_bytes = export_study_to_excel(
@@ -2757,7 +2954,7 @@ if not df_study.empty and study_stats:
             "Prop Fut ROC": "{:+,.0f}",
             "Retail Fut ROC": "{:+,.0f}",
             "DII Fut ROC": "{:+,.0f}",
-        })
+        }, na_rep="—")
         .map(style_pos_neg, subset=["Nifty Chg (Pts)", "FII Fut ROC", "Prop Fut ROC", "Retail Fut ROC", "DII Fut ROC"])
         .map(style_sentiment, subset=["Range Status", "Big Player Bias", "Candle Type", "Result"]),
         use_container_width=True,
@@ -2791,7 +2988,7 @@ if not df_study.empty and study_stats:
                 "Nifty Close": "{:,.1f}", "Nifty Chg (Pts)": "{:+,.1f}", "Day Range (Pts)": "{:,.0f}",
                 "FII Fut CarryFwd": "{:+,.0f}", "FII Call CarryFwd": "{:+,.0f}", "FII Put CarryFwd": "{:+,.0f}",
                 "Prop Fut CarryFwd": "{:+,.0f}", "Client Fut CarryFwd": "{:+,.0f}", "DII Fut CarryFwd": "{:+,.0f}",
-            })
+            }, na_rep="—")
             .map(style_pos_neg, subset=cf_num_cols)
             .map(style_sentiment, subset=["Trend Result"]),
             use_container_width=True,
