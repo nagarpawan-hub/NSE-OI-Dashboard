@@ -250,6 +250,44 @@ st.markdown(
             margin-bottom: 0.6rem;
         }
 
+        /* Dedicated Prop (Pro) Desk Window */
+        .prop-window {
+            background: linear-gradient(145deg, #0b162c 0%, #091020 100%);
+            border: 1.5px solid #f59e0b;
+            border-radius: 14px;
+            padding: 0.95rem 1.05rem;
+            margin-bottom: 1.1rem;
+            box-shadow: 0 0 22px rgba(245, 158, 11, 0.14);
+        }
+        .prop-window-title {
+            font-size: 1.06rem;
+            font-weight: 900;
+            color: #fbbf24;
+            letter-spacing: 0.35px;
+            margin-bottom: 4px;
+        }
+        .prop-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin: 0.65rem 0 0.85rem 0;
+        }
+        @media (min-width: 960px) {
+            .prop-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+        }
+        .prop-box {
+            background: linear-gradient(160deg, #101d38 0%, #0a1224 100%);
+            border: 1px solid #334155;
+            border-radius: 10px;
+            padding: 0.72rem 0.82rem;
+            color: #f8fafc;
+        }
+        .prop-box-bull { border-color: rgba(16, 185, 129, 0.65); }
+        .prop-box-bear { border-color: rgba(239, 68, 68, 0.65); }
+        .prop-box-warn { border-color: rgba(245, 158, 11, 0.65); }
+
         /* Global Risk & F&O News Alert Rows (From GIF) */
         .news-panel {
             background: #0b1324;
@@ -1588,6 +1626,128 @@ def build_carryfwd_comparison_tables(
     return df_cf, df_latest
 
 
+def build_signal_ranking_tables(
+    df_all: pd.DataFrame,
+    df_study: pd.DataFrame,
+    df_today: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """
+    Dynamically ranks all Participant x Instrument positions (Futures, Calls, Puts)
+    on their actual next-day Nifty follow-through over the active 3M / 1M window.
+    Returns:
+      1) df_prop_rank: Prop-only position ranking with live carry-forward values & action.
+      2) df_all_rank: Full 4-participant leaderboard ranked by Next-Day Match % on >=30 pt moves.
+      3) df_prop_conc: Prop Options Conclusion historical hit-rate table.
+    """
+    if df_study.empty or df_all.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+
+    base_nifty = df_study[["OI_Date", "Date", "Net_Chg_Pts", "Day_Range_Pts"]].copy()
+    today_idx = df_today.set_index("Client Type")
+
+    metrics_spec = [
+        ("Puts — CarryFwd Net",          "Opt_Net_Put",      -1),
+        ("Options Net (C-P) CarryFwd",   "Opt_Net_Pos",      +1),
+        ("Options Net (C-P) 1D Flow",    "Opt_Net_1D_Flow",  +1),
+        ("Futures — 1D Flow (ROC)",      "Fut_ROC",          +1),
+        ("Futures — CarryFwd Net",       "Fut_Net_Pos",      +1),
+        ("Calls — CarryFwd Net",         "Opt_Net_Call",     +1),
+        ("Calls — 1D Flow (ROC)",        "Opt_Call_ROC",     +1),
+        ("Puts — 1D Flow (ROC)",         "Opt_Put_ROC",      -1),
+    ]
+
+    all_rows = []
+    prop_conc_df = pd.DataFrame()
+
+    for p_key, p_lbl in [("Pro", "PROP (Pro)"), ("DII", "DII"), ("FII", "FII"), ("Client", "CLIENT (Retail)")]:
+        sub = df_all[df_all["Client Type"] == p_key].copy()
+        sub["Opt_Net_1D_Flow"] = sub["Opt_Call_ROC"] - sub["Opt_Put_ROC"]
+        m = sub.merge(base_nifty, left_on="Date", right_on="OI_Date", how="inner")
+        if m.empty:
+            continue
+
+        if p_key == "Pro":
+            conc_rows = []
+            for conc, grp in m.groupby("Opt_Conclusion"):
+                n = len(grp)
+                up_pct = round((grp["Net_Chg_Pts"] > 0).mean() * 100.0, 1)
+                dn_pct = round((grp["Net_Chg_Pts"] < 0).mean() * 100.0, 1)
+                avg_pts = round(float(grp["Net_Chg_Pts"].mean()), 1)
+                conc_rows.append({
+                    "Prop Options Setup": conc,
+                    "Sessions": n,
+                    "Nifty Up %": up_pct,
+                    "Nifty Down %": dn_pct,
+                    "Avg Next-Day Nifty (Pts)": avg_pts,
+                })
+            prop_conc_df = pd.DataFrame(conc_rows).sort_values("Avg Next-Day Nifty (Pts)", ascending=False).reset_index(drop=True)
+
+        t_row = today_idx.loc[p_key] if p_key in today_idx.index else None
+
+        for m_name, col, sign in metrics_spec:
+            sig = m[col] * sign
+            y = m["Net_Chg_Pts"]
+            valid = pd.DataFrame({"sig": sig, "y": y}).dropna()
+            valid_nz = valid[(valid["sig"] != 0) & (valid["y"] != 0)]
+            if len(valid_nz) < 3:
+                continue
+
+            match_all = round((((valid_nz["sig"] > 0) & (valid_nz["y"] > 0)) | ((valid_nz["sig"] < 0) & (valid_nz["y"] < 0))).mean() * 100.0, 1)
+            big = valid_nz[valid_nz["y"].abs() >= 30]
+            match_big = round((((big["sig"] > 0) & (big["y"] > 0)) | ((big["sig"] < 0) & (big["y"] < 0))).mean() * 100.0, 1) if len(big) >= 3 else match_all
+            corr_r = _safe_corr(valid["sig"], valid["y"])
+
+            bull_d = valid[valid["sig"] > 0]
+            bear_d = valid[valid["sig"] < 0]
+            avg_bull = round(float(bull_d["y"].mean()), 1) if len(bull_d) else None
+            avg_bear = round(float(bear_d["y"].mean()), 1) if len(bear_d) else None
+
+            if t_row is not None:
+                if col == "Opt_Net_1D_Flow":
+                    curr_raw = float((t_row["Opt_Call_ROC"] if pd.notna(t_row["Opt_Call_ROC"]) else 0) - (t_row["Opt_Put_ROC"] if pd.notna(t_row["Opt_Put_ROC"]) else 0))
+                else:
+                    curr_raw = float(t_row[col]) if pd.notna(t_row[col]) else 0.0
+                curr_sig = curr_raw * sign
+                curr_dir = "Bullish" if curr_sig > 0 else ("Bearish" if curr_sig < 0 else "Neutral")
+            else:
+                curr_raw, curr_dir = 0.0, "Neutral"
+
+            if match_big >= 55.0 and corr_r >= 0.05:
+                how_to_use = "✅ Follow Direct"
+            elif match_big <= 45.0 and corr_r <= -0.10:
+                how_to_use = "⚠️ Inverse / Contrarian"
+            elif match_all >= 53.0:
+                how_to_use = "🟢 Mild Direct Follow"
+            else:
+                how_to_use = "⚪ Secondary / Filter"
+
+            all_rows.append({
+                "Participant": p_lbl,
+                "Position / Metric": m_name,
+                "Today's Value": curr_raw,
+                "Today's Signal": curr_dir,
+                "Next-Day Match %": match_all,
+                "Match % (≥30 pts)": match_big,
+                "Corr (r)": corr_r,
+                "Avg Nifty (Bull)": avg_bull,
+                "Avg Nifty (Bear)": avg_bear,
+                "How Nifty Respects It": how_to_use,
+            })
+
+    if not all_rows:
+        return pd.DataFrame(), pd.DataFrame(), prop_conc_df
+
+    df_all_rank = pd.DataFrame(all_rows).sort_values(
+        ["Match % (≥30 pts)", "Next-Day Match %", "Corr (r)"], ascending=[False, False, False]
+    ).reset_index(drop=True)
+    df_all_rank.insert(0, "Rank", range(1, len(df_all_rank) + 1))
+
+    df_prop_rank = df_all_rank[df_all_rank["Participant"] == "PROP (Pro)"].drop(columns=["Rank", "Participant"]).reset_index(drop=True)
+    df_prop_rank.insert(0, "Prop Rank", range(1, len(df_prop_rank) + 1))
+
+    return df_prop_rank, df_all_rank, prop_conc_df
+
+
 def export_study_to_excel(
     df_daily_table: pd.DataFrame,
     df_corr: pd.DataFrame,
@@ -1598,9 +1758,12 @@ def export_study_to_excel(
     df_sensex_vix_sd: pd.DataFrame = None,
     df_carryfwd_daily: pd.DataFrame = None,
     df_latest_compare: pd.DataFrame = None,
+    df_prop_rank: pd.DataFrame = None,
 ) -> bytes:
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        if df_prop_rank is not None and not df_prop_rank.empty:
+            df_prop_rank.to_excel(writer, sheet_name="Prop_Signal_Ranking", index=False)
         if df_carryfwd_daily is not None and not df_carryfwd_daily.empty:
             df_carryfwd_daily.to_excel(writer, sheet_name="CarryFwd_vs_Nifty", index=False)
         if df_latest_compare is not None and not df_latest_compare.empty:
@@ -1643,22 +1806,64 @@ def build_next_day_verdict(
     global_summary: dict,
 ) -> tuple[str, str, str, str, str, str]:
     rows = df_day.set_index("Client Type")
-    fii_score = sentiment_score(rows.loc["FII", "Fut_Conclusion"]) + sentiment_score(rows.loc["FII", "Opt_Conclusion"])
-    pro_score = sentiment_score(rows.loc["Pro", "Fut_Conclusion"]) + sentiment_score(rows.loc["Pro", "Opt_Conclusion"])
-    smart_money = fii_score + pro_score
+    pro = rows.loc["Pro"]
+    dii = rows.loc["DII"] if "DII" in rows.index else None
+    fii = rows.loc["FII"]
 
-    if smart_money >= 2:
-        headline, css = "🟢 NEXT-DAY BIAS: BULLISH (Smart Money Positioned Up)", "bias-bullish"
-    elif smart_money <= -2:
-        headline, css = "🔴 NEXT-DAY BIAS: BEARISH (Smart Money Positioned Down)", "bias-bearish"
+    # Data-backed 3M weighted scoring (Prop Puts Net #1, Prop Opt Stance, DII Flow, FII Extreme 1D Accelerator)
+    score = 0
+    pro_net_put = float(pro["Opt_Net_Put"])
+    pro_opt_conc = str(pro["Opt_Conclusion"])
+
+    if pro_net_put < 0:
+        score += 3
+        pro_put_lbl = f"Net Short Puts ({pro_net_put:+,.0f} • Bullish Floor)"
+    elif pro_net_put > 0:
+        score -= 2
+        pro_put_lbl = f"Net Long Puts ({pro_net_put:+,.0f} • Bearish/Cautious)"
     else:
-        headline, css = "🟡 NEXT-DAY BIAS: SIDEWAYS / VOLATILE (Mixed Institutional Positioning)", "bias-neutral"
+        pro_put_lbl = "Flat Puts"
+
+    if "Call Long Put Short Bullish" in pro_opt_conc:
+        score += 2
+    elif "Both Long" in pro_opt_conc:
+        score -= 1
+
+    dii_opt_1d = 0.0
+    dii_fut_roc = 0.0
+    if dii is not None:
+        dii_opt_1d = float((dii["Opt_Call_ROC"] if pd.notna(dii["Opt_Call_ROC"]) else 0) - (dii["Opt_Put_ROC"] if pd.notna(dii["Opt_Put_ROC"]) else 0))
+        dii_fut_roc = float(dii["Fut_ROC"]) if pd.notna(dii["Fut_ROC"]) else 0.0
+        if dii_opt_1d > 0:
+            score += 1
+        elif dii_opt_1d < 0:
+            score -= 1
+        if dii_fut_roc > 500:
+            score += 1
+        elif dii_fut_roc < -500:
+            score -= 1
+
+    fii_fut_roc = float(fii["Fut_ROC"]) if pd.notna(fii["Fut_ROC"]) else 0.0
+    if fii_fut_roc >= 5000:
+        score += 1
+    elif fii_fut_roc <= -5000:
+        score -= 1
+
+    if score >= 3:
+        headline, css = f"🟢 NEXT-DAY BIAS: BULLISH (Prop Short-Put + DII Model Score: {score:+d})", "bias-bullish"
+    elif score >= 1:
+        headline, css = f"🟢 NEXT-DAY BIAS: MILDLY BULLISH (Prop + DII Model Score: {score:+d})", "bias-bullish"
+    elif score <= -3:
+        headline, css = f"🔴 NEXT-DAY BIAS: BEARISH (Prop Long-Put + Flow Score: {score:+d})", "bias-bearish"
+    elif score <= -1:
+        headline, css = f"🔴 NEXT-DAY BIAS: CAUTIOUS / BEARISH (Prop + Flow Score: {score:+d})", "bias-bearish"
+    else:
+        headline, css = f"🟡 NEXT-DAY BIAS: SIDEWAYS / VOLATILE (Mixed Prop & DII Score: {score:+d})", "bias-neutral"
 
     detail = (
-        f"<b>FIIs</b>: <i>{rows.loc['FII', 'Fut_Conclusion']}</i> in Futures (Net: {rows.loc['FII', 'Fut_Net_Pos']:+,.0f}, "
-        f"1D ROC: {rows.loc['FII', 'Fut_ROC']:+,.0f}) | "
-        f"<b>Pros</b>: <i>{rows.loc['Pro', 'Fut_Conclusion']}</i> | "
-        f"<b>Retail Clients</b>: <i>{rows.loc['Client', 'Fut_Conclusion']}</i> (contrarian indicator when opposite to FII/Pro)."
+        f"<b>#1 Prop Puts:</b> {pro_put_lbl} ({pro_opt_conc}) | "
+        f"<b>DII Flow:</b> Fut 1D {dii_fut_roc:+,.0f}, Opt 1D {dii_opt_1d:+,.0f} | "
+        f"<b>FII 1D Fut:</b> {fii_fut_roc:+,.0f} (Net {fii['Fut_Net_Pos']:+,.0f} structural hedge)."
     )
 
     daily_pct = india_vix / math.sqrt(252)
@@ -1972,6 +2177,7 @@ with st.sidebar:
 df_today = df_all[df_all["Date"] == selected_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 df_comp = df_all[df_all["Date"] == compare_date].set_index("Client Type").loc[PARTICIPANTS].reset_index()
 df_study, study_stats, df_corr = build_oi_candle_vix_study(df_all, nifty_hist_df, vix_hist_df)
+df_prop_rank, df_all_rank, df_prop_conc = build_signal_ranking_tables(df_all, df_study, df_today)
 
 # Fetch Nifty Option Chain early for Telemetry Strip
 nifty_oc = fetch_nse_option_chain_top_oi("NIFTY", spot_fallback=nifty_close_val)
@@ -2104,6 +2310,141 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+# -----------------------------------------------------------------------------
+# DEDICATED PROP (PRO) DESK WINDOW — POSITION & NEXT-DAY NIFTY RANKING
+# -----------------------------------------------------------------------------
+pro_today = df_today[df_today["Client Type"] == "Pro"].iloc[0]
+pro_prev = df_comp[df_comp["Client Type"] == "Pro"].iloc[0]
+pro_put_net = float(pro_today["Opt_Net_Put"])
+pro_put_chg = pro_put_net - float(pro_prev["Opt_Net_Put"])
+pro_call_net = float(pro_today["Opt_Net_Call"])
+pro_call_chg = pro_call_net - float(pro_prev["Opt_Net_Call"])
+pro_fut_net = float(pro_today["Fut_Net_Pos"])
+pro_fut_roc = float(pro_today["Fut_ROC"]) if pd.notna(pro_today["Fut_ROC"]) else 0.0
+pro_opt_net = float(pro_today["Opt_Net_Pos"])
+pro_opt_conc = str(pro_today["Opt_Conclusion"])
+
+if pro_put_net < 0:
+    prop_dir_title = "🟢 FOLLOW BULLISH (Prop Writing Puts)"
+    prop_dir_box = "prop-box-bull"
+    prop_dir_badge = "badge-bull"
+    prop_dir_note = "Prop carries Net Short Puts overnight — highest-probability Buy-on-Dips signal."
+elif "Both Long" in pro_opt_conc:
+    prop_dir_title = "⚠️ CAUTIOUS / TRAP RISK (Long Both Sides)"
+    prop_dir_box = "prop-box-warn"
+    prop_dir_badge = "badge-bear"
+    prop_dir_note = "Prop holds Net Long Puts + Long Calls — avoid blind breakouts; wait for 15-min ORB."
+else:
+    prop_dir_title = "🔴 FOLLOW BEARISH / CAPPED (Prop Long Puts)"
+    prop_dir_box = "prop-box-bear"
+    prop_dir_badge = "badge-bear"
+    prop_dir_note = "Prop carries Net Long Puts — expect overhead resistance & selling on rise."
+
+put_box_cls = "prop-box-bull" if pro_put_net < 0 else "prop-box-bear"
+put_badge_cls = "badge-bull" if pro_put_net < 0 else "badge-bear"
+put_stance_lbl = "BULLISH (Net Short Puts)" if pro_put_net < 0 else "BEARISH (Net Long Puts)"
+
+opt_box_cls = "prop-box-bull" if "Bullish" in pro_opt_conc and "Both Long" not in pro_opt_conc else ("prop-box-warn" if "Both Long" in pro_opt_conc else "prop-box-bear")
+fut_box_cls = "prop-box-bull" if pro_fut_roc > 0 else "prop-box-bear"
+
+st.markdown(
+    f"""
+    <div class="prop-window">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <div>
+                <div class="prop-window-title">🏆 PROP (PRO) DESK COMMAND WINDOW — POSITION &amp; NEXT-DAY NIFTY RANKING</div>
+                <div style="font-size:0.78rem; color:#cbd5e1;">
+                    Dedicated tracker for Prop Carry-Forward Positions (Ranked #1 in 3M Nifty Follow-Through) • Session: <b>{pd.Timestamp(selected_date).strftime('%d %b %Y')}</b>
+                </div>
+            </div>
+            <span class="badge {prop_dir_badge}">{prop_dir_title}</span>
+        </div>
+        <div class="prop-grid">
+            <div class="prop-box {put_box_cls}">
+                <div style="font-size:0.68rem; color:#fbbf24; font-weight:800; letter-spacing:0.6px;">RANK #1 • PROP PUTS CARRYFWD</div>
+                <div style="font-size:1.25rem; font-weight:900; margin:3px 0;">{pro_put_net:+,.0f}</div>
+                <span class="badge {put_badge_cls}">{put_stance_lbl}</span>
+                <div style="font-size:0.72rem; color:#94a3b8; margin-top:5px;">vs Last Session: <b style="color:#f8fafc;">{pro_put_chg:+,.0f}</b></div>
+            </div>
+            <div class="prop-box {opt_box_cls}">
+                <div style="font-size:0.68rem; color:#38bdf8; font-weight:800; letter-spacing:0.6px;">PROP OPTIONS STANCE (C − P)</div>
+                <div style="font-size:1.25rem; font-weight:900; margin:3px 0;">{pro_opt_net:+,.0f}</div>
+                <span class="badge badge-cyan">{pro_opt_conc}</span>
+                <div style="font-size:0.72rem; color:#94a3b8; margin-top:5px;">Calls Net: <b style="color:#f8fafc;">{pro_call_net:+,.0f}</b> ({pro_call_chg:+,.0f})</div>
+            </div>
+            <div class="prop-box {fut_box_cls}">
+                <div style="font-size:0.68rem; color:#38bdf8; font-weight:800; letter-spacing:0.6px;">PROP INDEX FUTURES</div>
+                <div style="font-size:1.25rem; font-weight:900; margin:3px 0;">{pro_fut_net:+,.0f}</div>
+                <span class="badge {'badge-bull' if pro_fut_roc > 0 else 'badge-bear'}">1D ROC: {pro_fut_roc:+,.0f}</span>
+                <div style="font-size:0.72rem; color:#94a3b8; margin-top:5px;">Note: Use 1D ROC direct; Net Futures often contrarian</div>
+            </div>
+            <div class="prop-box {prop_dir_box}">
+                <div style="font-size:0.68rem; color:#fbbf24; font-weight:800; letter-spacing:0.6px;">NEXT-DAY NIFTY ACTION PLAN</div>
+                <div style="font-size:0.86rem; font-weight:800; margin:4px 0; color:#f8fafc;">{prop_dir_title}</div>
+                <div style="font-size:0.73rem; color:#cbd5e1; line-height:1.38;">{prop_dir_note}</div>
+            </div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+if not df_prop_rank.empty:
+    p_tab1, p_tab2, p_tab3 = st.tabs([
+        "🥇 Prop Position Ranking (Next-Day Nifty Respect)",
+        "🎯 Prop Options Setup Win Rates",
+        "🌐 All 4 Participants × Futures/Calls/Puts Leaderboard",
+    ])
+    with p_tab1:
+        st.caption(f"Live ranking of Prop's own Futures, Call & Put positions over **{oi_window_choice}** (sorted by Next-Day Match % on ≥30 pt Nifty moves).")
+        st.dataframe(
+            df_prop_rank.style
+            .format({
+                "Today's Value": "{:+,.0f}",
+                "Next-Day Match %": "{:.1f}%",
+                "Match % (≥30 pts)": "{:.1f}%",
+                "Corr (r)": "{:+.2f}",
+                "Avg Nifty (Bull)": "{:+,.1f}",
+                "Avg Nifty (Bear)": "{:+,.1f}",
+            }, na_rep="—")
+            .map(style_pos_neg, subset=["Today's Value", "Corr (r)", "Avg Nifty (Bull)", "Avg Nifty (Bear)"])
+            .map(style_sentiment, subset=["Today's Signal", "How Nifty Respects It"]),
+            use_container_width=True,
+            hide_index=True,
+        )
+    with p_tab2:
+        if not df_prop_conc.empty:
+            st.caption("Exact Next-Day Nifty Up/Down % and Average Points for each Prop Options Conclusion.")
+            st.dataframe(
+                df_prop_conc.style
+                .format({
+                    "Nifty Up %": "{:.1f}%",
+                    "Nifty Down %": "{:.1f}%",
+                    "Avg Next-Day Nifty (Pts)": "{:+,.1f}",
+                })
+                .map(style_pos_neg, subset=["Avg Next-Day Nifty (Pts)"]),
+                use_container_width=True,
+                hide_index=True,
+            )
+    with p_tab3:
+        st.caption("Complete ranking across **Prop, DII, FII, and Client (Retail)** for Futures, Calls, and Puts.")
+        st.dataframe(
+            df_all_rank.style
+            .format({
+                "Today's Value": "{:+,.0f}",
+                "Next-Day Match %": "{:.1f}%",
+                "Match % (≥30 pts)": "{:.1f}%",
+                "Corr (r)": "{:+.2f}",
+                "Avg Nifty (Bull)": "{:+,.1f}",
+                "Avg Nifty (Bear)": "{:+,.1f}",
+            }, na_rep="—")
+            .map(style_pos_neg, subset=["Today's Value", "Corr (r)", "Avg Nifty (Bull)", "Avg Nifty (Bear)"])
+            .map(style_sentiment, subset=["Today's Signal", "How Nifty Respects It"]),
+            use_container_width=True,
+            hide_index=True,
+        )
 
 
 # -----------------------------------------------------------------------------
@@ -2384,6 +2725,7 @@ if not df_study.empty and study_stats:
         df_vix_tf, df_vix_sd,
         df_sensex_vix_tf, df_sensex_vix_sd,
         df_carryfwd_daily, df_latest_compare,
+        df_prop_rank,
     )
     hdr_l, hdr_r = st.columns([2.1, 1.1])
     with hdr_l:
