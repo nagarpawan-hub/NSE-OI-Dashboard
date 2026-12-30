@@ -2204,19 +2204,17 @@ def compute_round_price_zone(low_raw: float, high_raw: float, step: float) -> tu
     """
     Computes an inner 'target-exit' Round Price Zone inside the daily VIX range
     so traders can book profits before price reaches the outer Support/Resistance extremes.
-    - For Nifty (step=50): low = floor(low_raw/50)*50 + 50, high = floor(high_raw/50)*50 - 100
-      (e.g. 24903..25254 -> 24950..25150).
-    - For Sensex (step=100): low = ceil(low_raw/100)*100 + 100, high = floor(high_raw/100)*100
-      (e.g. 80975..82118 -> 81100..82100).
+    - For Nifty (step=50): low = floor(low_raw/50)*50 + 50, high = floor(high_raw/50)*50 - 50
+      (e.g. 24903..25254 -> 24950..25200).
+    - For Sensex (step=100): low = ceil(low_raw/100)*100, high = floor(high_raw/100)*100
+      (e.g. 80975..82118 -> 81000..82100).
     """
     if step == 50:
         z_low = int(math.floor(low_raw / step) * step) + 50
-        z_high = int(math.floor(high_raw / step) * step) - 100
+        z_high = int(math.floor(high_raw / step) * step) - 50
     else:
-        lo_base = int(math.ceil(low_raw / step) * step)
-        hi_base = int(math.floor(high_raw / step) * step)
-        z_low = lo_base + 100
-        z_high = hi_base
+        z_low = int(math.ceil(low_raw / step) * step)
+        z_high = int(math.floor(high_raw / step) * step)
     if z_low >= z_high:
         z_low = int(math.floor(low_raw / step) * step)
         z_high = int(math.ceil(high_raw / step) * step)
