@@ -852,45 +852,174 @@ def fetch_fno_stock_intelligence() -> tuple[list[dict], dict]:
 
 # -----------------------------------------------------------------------------
 # 2. LIVE MARKET, NSE OI, OPTION CHAIN & FII/DII CASH FETCHERS
-@st.cache_data(ttl=120, show_spinner=False)
-def fetch_moneycontrol_index(symbol: str) -> tuple[float | None, float | None]:
-    """Fetches live/closing index price & % change from Moneycontrol API."""
-    mc_map = {
-        "^NSEI": "in%3Bindices",
-        "^BSESN": "in%3Bsen",
-        "^NSEBANK": "in%3Bnbx",
-        "^INDIAVIX": "in%3Binv",
-    }
-    slug = mc_map.get(symbol)
-    if not slug:
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_fyers_quote(symbol: str) -> tuple[float | None, float | None]:
+    """Optional FYERS API v3 quote fetcher when [fyers] credentials are in Streamlit Secrets."""
+    try:
+        fyers_cfg = st.secrets.get("fyers", {})
+        client_id = str(fyers_cfg.get("client_id", "")).strip()
+        access_token = str(fyers_cfg.get("access_token", "")).strip()
+        if not client_id or not access_token:
+            return None, None
+    except Exception:
         return None, None
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "application/json"}
+
+    fyers_map = {
+        "^NSEI": "NSE:NIFTY50-INDEX",
+        "^BSESN": "BSE:SENSEX-INDEX",
+        "^NSEBANK": "NSE:NIFTYBANK-INDEX",
+        "^INDIAVIX": "NSE:INDIAVIX-INDEX",
+        "NIFTY_FIN_SERVICE.NS": "NSE:FINNIFTY-INDEX",
+        "NIFTY_MID_SELECT.NS": "NSE:MIDCPNIFTY-INDEX",
+    }
+    f_sym = fyers_map.get(symbol)
+    if not f_sym:
+        return None, None
+
+    try:
+        resp = requests.get(
+            "https://api-t1.fyers.in/data/quotes",
+            params={"symbols": f_sym},
+            headers={"Authorization": f"{client_id}:{access_token}"},
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            d_list = resp.json().get("d") or []
+            if d_list:
+                v = d_list[0].get("v", {})
+                lp = v.get("lp")
+                chp = v.get("chp")
+                if lp is not None and float(lp) > 0:
+                    return float(lp), round(float(chp or 0.0), 2)
+    except Exception:
+        pass
+    return None, None
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_bse_sensex_official() -> tuple[float | None, float | None]:
+    """Fetches official BSE Sensex live/closing price directly from BSE India API."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.bseindia.com/",
+        "Origin": "https://www.bseindia.com",
+    }
     urls = [
-        f"https://priceapi.moneycontrol.com/pricefeed/{slug}/current/{slug}",
-        f"https://appfeeds.moneycontrol.com/jsonapi/market/graph&format=json&ind_id={slug}",
+        "https://api.bseindia.com/BseIndiaAPI/api/GetSensexData/w",
+        "https://api.bseindia.com/BseIndiaAPI/api/Sensex/getSensexData",
     ]
     for url in urls:
         try:
             resp = requests.get(url, headers=headers, timeout=5)
             if resp.status_code == 200:
-                data = resp.json()
-                d = data.get("data", data)
-                price = d.get("pricecurrent") or d.get("lastprice") or d.get("current")
-                pct = d.get("pricepercentchange") or d.get("percentchange") or d.get("change_pct")
+                payload = resp.json()
+                row = payload[0] if isinstance(payload, list) and payload else (payload if isinstance(payload, dict) else {})
+                price = row.get("ltp") or row.get("CurrVal") or row.get("currentvalue") or row.get("IndexValue")
+                pct = row.get("perchg") or row.get("PcChg") or row.get("percentchange") or row.get("ChgPer")
                 if price is not None:
-                    p = float(str(price).replace(",", ""))
-                    if p > 0:
-                        pct_f = round(float(str(pct).replace(",", "")), 2) if pct is not None else 0.0
+                    p = float(str(price).replace(",", "").strip())
+                    if p > 10000:
+                        pct_f = round(float(str(pct).replace(",", "").replace("%", "").strip()), 2) if pct is not None else 0.0
                         return p, pct_f
         except Exception:
             pass
     return None, None
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_google_finance_index(symbol: str) -> tuple[float | None, float | None]:
+    """Fetches live/closing index price & % change from Google Finance (zero extra dependencies)."""
+    gf_map = {
+        "^BSESN": "SENSEX:INDEXBOM",
+        "^NSEI": "NIFTY_50:INDEXNSE",
+        "^NSEBANK": "NIFTY_BANK:INDEXNSE",
+        "^INDIAVIX": "INDIA_VIX:INDEXNSE",
+    }
+    gf_ticker = gf_map.get(symbol)
+    if not gf_ticker:
+        return None, None
+
+    url = f"https://www.google.com/finance/quote/{gf_ticker}?hl=en"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=6)
+        if resp.status_code == 200:
+            html = resp.text
+            # Main quote price container: <div class="YMlKec fxKbKc">81,546.42</div>
+            m_price = re.search(r'class="YMlKec fxKbKc"[^>]*>([^<]+)<', html)
+            if m_price:
+                raw_p = re.sub(r"[^\d.]", "", m_price.group(1))
+                if raw_p:
+                    price = float(raw_p)
+                    if price > 0:
+                        # Previous close container near "Previous close"
+                        m_prev = re.search(r'Previous close.*?class="P6K39c"[^>]*>([^<]+)<', html, re.S | re.I)
+                        if m_prev:
+                            raw_prev = re.sub(r"[^\d.]", "", m_prev.group(1))
+                            if raw_prev and float(raw_prev) > 0:
+                                prev = float(raw_prev)
+                                return price, round(((price - prev) / prev) * 100.0, 2)
+                        return price, 0.0
+    except Exception:
+        pass
+    return None, None
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_moneycontrol_index(symbol: str) -> tuple[float | None, float | None]:
+    """Fetches live/closing index price & % change from Moneycontrol's official PriceAPI."""
+    mc_map = {
+        "^BSESN": "in%3BSEN",
+        "^NSEI": "in%3BNSX",
+        "^NSEBANK": "in%3Bnbx",
+        "^INDIAVIX": "in%3Binv",
+    }
+    slug = mc_map.get(symbol)
+    if not slug:
+        return None, None
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.moneycontrol.com/",
+    }
+    # Note: Moneycontrol's live index endpoint uses the literal path segment "inidicesindia"
+    url = f"https://priceapi.moneycontrol.com/pricefeed/notapplicable/inidicesindia/{slug}"
+    try:
+        resp = requests.get(url, headers=headers, timeout=5)
+        if resp.status_code == 200:
+            data = resp.json()
+            d = data.get("data", data)
+            price = d.get("pricecurrent") or d.get("lastprice") or d.get("current")
+            pct = d.get("pricepercentchange") or d.get("percentchange") or d.get("change_pct")
+            if price is not None:
+                p = float(str(price).replace(",", "").strip())
+                if p > 0:
+                    pct_f = round(float(str(pct).replace(",", "").replace("%", "").strip()), 2) if pct is not None else 0.0
+                    return p, pct_f
+    except Exception:
+        pass
+    return None, None
+
+
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_nse_bse_quote(symbol: str) -> tuple[float | None, float | None, str]:
-    """Multi-source quote fetcher: NSE/BSE official -> Moneycontrol -> Yahoo Finance."""
-    # 1. NSE allIndices for Indian NSE indices & VIX
+    """Multi-source quote fetcher: FYERS (if configured) -> BSE/NSE official -> Moneycontrol -> Google Finance -> Yahoo Finance."""
+    # 0. FYERS API v3 (highest priority if configured in Streamlit Secrets)
+    fy_p, fy_pct = fetch_fyers_quote(symbol)
+    if fy_p is not None:
+        return fy_p, fy_pct, "FYERS"
+
+    # 1. BSE Official API for Sensex
+    if symbol == "^BSESN":
+        bse_p, bse_pct = fetch_bse_sensex_official()
+        if bse_p is not None:
+            return bse_p, bse_pct, "BSE"
+
+    # 2. NSE allIndices for Indian NSE indices & VIX
     if symbol in ("^NSEI", "^NSEBANK", "^INDIAVIX", "NIFTY_MID_SELECT.NS", "NIFTY_FIN_SERVICE.NS"):
         nse_target = {
             "^NSEI": "NIFTY 50",
@@ -912,13 +1041,19 @@ def fetch_nse_bse_quote(symbol: str) -> tuple[float | None, float | None, str]:
         except Exception:
             pass
 
-    # 2. Moneycontrol for Sensex & Indian indices
+    # 3. Moneycontrol PriceAPI for Sensex & Indian indices
     if symbol in ("^BSESN", "^NSEI", "^NSEBANK", "^INDIAVIX"):
         mc_p, mc_pct = fetch_moneycontrol_index(symbol)
         if mc_p is not None:
             return mc_p, mc_pct, "MC"
 
-    # 3. Yahoo Finance fallback (covers US indices, commodities, forex & backup)
+    # 4. Google Finance for Sensex & Indian indices (very reliable on Streamlit Cloud IPs)
+    if symbol in ("^BSESN", "^NSEI", "^NSEBANK", "^INDIAVIX"):
+        gf_p, gf_pct = fetch_google_finance_index(symbol)
+        if gf_p is not None:
+            return gf_p, gf_pct, "GF"
+
+    # 5. Yahoo Finance fallback (global indices, commodities, forex & last-resort backup)
     y_p, y_pct = fetch_yahoo_quote(symbol)
     if y_p is not None:
         return y_p, y_pct, "YF"
@@ -946,16 +1081,20 @@ def _create_nse_session() -> requests.Session:
     return session
 
 
-@st.cache_data(ttl=240, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def fetch_yahoo_quote(symbol: str) -> tuple[float | None, float | None]:
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=2d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=5d"
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     try:
         resp = requests.get(url, headers=headers, timeout=5)
         if resp.status_code == 200:
-            meta = resp.json()["chart"]["result"][0]["meta"]
+            res = resp.json()["chart"]["result"][0]
+            meta = res["meta"]
             price = meta.get("regularMarketPrice")
-            prev = meta.get("chartPreviousClose") or meta.get("previousClose")
+            prev = meta.get("previousClose")
+            if not prev:
+                closes = [c for c in (res.get("indicators", {}).get("quote", [{}])[0].get("close") or []) if c is not None]
+                prev = closes[-2] if len(closes) >= 2 else meta.get("chartPreviousClose")
             if price is not None and prev:
                 pct = ((float(price) - float(prev)) / float(prev)) * 100.0
                 return float(price), round(pct, 2)
@@ -1087,7 +1226,7 @@ def fetch_live_bitcoin_quote() -> dict:
     return {"price": 50370.67, "pct": 2.41, "inr": 4680946, "live": False}
 
 
-@st.cache_data(ttl=240, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_all_live_markets() -> list[dict]:
     btc = fetch_live_bitcoin_quote()
     results = []
@@ -2424,7 +2563,7 @@ global_alerts, global_summary = fetch_global_risk_intelligence()
 fno_stock_cards, sector_scores = fetch_fno_stock_intelligence()
 
 mkt_lookup = {m["Name"]: m for m in live_markets}
-vix_live, _ = fetch_yahoo_quote("^INDIAVIX")
+vix_live, _, _ = fetch_nse_bse_quote("^INDIAVIX")
 default_vix = round(vix_live, 2) if vix_live else 12.66
 default_nifty = round(mkt_lookup["Nifty 50"]["Price"], 2)
 default_sensex = round(mkt_lookup["Sensex"]["Price"], 2)
