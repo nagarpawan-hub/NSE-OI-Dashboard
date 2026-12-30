@@ -2212,7 +2212,6 @@ def build_next_day_verdict(
     dii = rows.loc["DII"] if "DII" in rows.index else None
     fii = rows.loc["FII"]
 
-    # Data-backed 3M weighted scoring (Prop Puts Net #1, Prop Opt Stance, DII Flow, FII Extreme 1D Accelerator)
     score = 0
     pro_net_put = float(pro["Opt_Net_Put"])
     pro_opt_conc = str(pro["Opt_Conclusion"])
@@ -2276,7 +2275,7 @@ def build_next_day_verdict(
     nifty_sup_rnd = int(math.floor(nifty_sup_raw / 50.0) * 50)
     nifty_res_rnd = int(math.ceil(nifty_res_raw / 50.0) * 50)
     nifty_vix_html = (
-        f"🎯 <b>Daily Nifty Envelope (VIX {india_vix:.2f}):</b> "
+        f"🎯 <b>Daily Nifty Envelope (Close: <b>{nifty_close:,.2f}</b> • VIX {india_vix:.2f}):</b> "
         f"<b>±{nifty_pts:,.0f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
         f"🟢 <b>Support:</b> {nifty_sup_raw:,} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {nifty_res_raw:,} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {nifty_close - nifty_pts * 0.5:,.0f} – {nifty_close + nifty_pts * 0.5:,.0f} &nbsp;|&nbsp; "
@@ -2290,7 +2289,7 @@ def build_next_day_verdict(
     sensex_sup_rnd = int(math.floor(sensex_sup_raw / 100.0) * 100)
     sensex_res_rnd = int(math.ceil(sensex_res_raw / 100.0) * 100)
     sensex_vix_html = (
-        f"🎯 <b>Daily Sensex Envelope (VIX {india_vix:.2f}):</b> "
+        f"🎯 <b>Daily Sensex Envelope (Close: <b>{sensex_close:,.2f}</b> • VIX {india_vix:.2f}):</b> "
         f"<b>±{sensex_pts:,.0f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
         f"🟢 <b>Support:</b> {sensex_sup_raw:,} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {sensex_res_raw:,} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sensex_close - sensex_pts * 0.5:,.0f} – {sensex_close + sensex_pts * 0.5:,.0f} &nbsp;|&nbsp; "
@@ -2304,7 +2303,6 @@ def build_next_day_verdict(
         f"<i>Top Wire ({global_summary['top_source']}):</i> {global_summary['top_headline']}"
     )
     return headline, css, detail, nifty_vix_html, sensex_vix_html, news_strip_html
-
 
 def _fmt_k(val: float) -> str:
     if pd.isna(val):
