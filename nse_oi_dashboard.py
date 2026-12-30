@@ -2200,6 +2200,29 @@ def export_study_to_excel(
     return output.getvalue()
 
 
+def compute_round_price_zone(low_raw: float, high_raw: float, step: float) -> tuple[int, int]:
+    """
+    Computes an inner 'target-exit' Round Price Zone inside the daily VIX range
+    so traders can book profits before price reaches the outer Support/Resistance extremes.
+    - For Nifty (step=50): low = floor(low_raw/50)*50 + 50, high = floor(high_raw/50)*50 - 100
+      (e.g. 24903..25254 -> 24950..25150).
+    - For Sensex (step=100): low = ceil(low_raw/100)*100 + 100, high = floor(high_raw/100)*100
+      (e.g. 80975..82118 -> 81100..82100).
+    """
+    if step == 50:
+        z_low = int(math.floor(low_raw / step) * step) + 50
+        z_high = int(math.floor(high_raw / step) * step) - 100
+    else:
+        lo_base = int(math.ceil(low_raw / step) * step)
+        hi_base = int(math.floor(high_raw / step) * step)
+        z_low = lo_base + 100
+        z_high = hi_base
+    if z_low >= z_high:
+        z_low = int(math.floor(low_raw / step) * step)
+        z_high = int(math.ceil(high_raw / step) * step)
+    return z_low, z_high
+
+
 def build_next_day_verdict(
     df_day: pd.DataFrame,
     nifty_close: float,
@@ -2272,28 +2295,26 @@ def build_next_day_verdict(
     nifty_pts = nifty_close * (daily_pct / 100.0)
     nifty_sup_raw = int(round(nifty_close - nifty_pts))
     nifty_res_raw = int(round(nifty_close + nifty_pts))
-    nifty_sup_rnd = int(math.floor(nifty_sup_raw / 50.0) * 50)
-    nifty_res_rnd = int(math.ceil(nifty_res_raw / 50.0) * 50)
+    nifty_sup_rnd, nifty_res_rnd = compute_round_price_zone(nifty_sup_raw, nifty_res_raw, 50.0)
     nifty_vix_html = (
         f"🎯 <b>Daily Nifty Envelope (Close: <b>{nifty_close:,.2f}</b> • VIX {india_vix:.2f}):</b> "
         f"<b>±{nifty_pts:,.0f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
         f"🟢 <b>Support:</b> {nifty_sup_raw:,} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {nifty_res_raw:,} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {nifty_close - nifty_pts * 0.5:,.0f} – {nifty_close + nifty_pts * 0.5:,.0f} &nbsp;|&nbsp; "
-        f"🧭 <b>Round Price Zone:</b> <b>{nifty_res_rnd:,} – {nifty_sup_rnd:,}</b>"
+        f"🧭 <b>Round Price Zone (Target Exit):</b> <b>{nifty_res_rnd:,} – {nifty_sup_rnd:,}</b>"
         f'<div class="env-bar"></div>'
     )
 
     sensex_pts = sensex_close * (daily_pct / 100.0)
     sensex_sup_raw = int(round(sensex_close - sensex_pts))
     sensex_res_raw = int(round(sensex_close + sensex_pts))
-    sensex_sup_rnd = int(math.floor(sensex_sup_raw / 100.0) * 100)
-    sensex_res_rnd = int(math.ceil(sensex_res_raw / 100.0) * 100)
+    sensex_sup_rnd, sensex_res_rnd = compute_round_price_zone(sensex_sup_raw, sensex_res_raw, 100.0)
     sensex_vix_html = (
         f"🎯 <b>Daily Sensex Envelope (Close: <b>{sensex_close:,.2f}</b> • VIX {india_vix:.2f}):</b> "
         f"<b>±{sensex_pts:,.0f} pts</b> (±{daily_pct:.2f}%) &nbsp;|&nbsp; "
         f"🟢 <b>Support:</b> {sensex_sup_raw:,} &nbsp;—&nbsp; 🔴 <b>Resistance:</b> {sensex_res_raw:,} &nbsp;|&nbsp; "
         f"⚪ <b>Mid-Zone (±0.5 SD):</b> {sensex_close - sensex_pts * 0.5:,.0f} – {sensex_close + sensex_pts * 0.5:,.0f} &nbsp;|&nbsp; "
-        f"🧭 <b>Round Price Zone:</b> <b>{sensex_res_rnd:,} – {sensex_sup_rnd:,}</b>"
+        f"🧭 <b>Round Price Zone (Target Exit):</b> <b>{sensex_res_rnd:,} – {sensex_sup_rnd:,}</b>"
     )
 
     mode_tag = "WEEKEND GLOBAL & NEWS RISK" if IS_WEEKEND else "LIVE GLOBAL & MEDIA PULSE"
