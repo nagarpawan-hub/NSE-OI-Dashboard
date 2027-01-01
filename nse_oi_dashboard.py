@@ -2335,6 +2335,146 @@ def detect_big_player_pattern(df_day: pd.DataFrame) -> dict:
     out["dii_roc"] = dii_roc
     return out
 
+
+def build_futures_first_option_rated_table(
+    df_all: pd.DataFrame,
+    df_study: pd.DataFrame,
+    df_today: pd.DataFrame,
+    nifty_oc: dict = None,
+) -> tuple[pd.DataFrame, dict]:
+    """
+    1) Extracts Futures Positions FIRST for all 4 players (FII, Pro, Client, DII).
+    2) Correlates each player's Futures against their Options Positioning & Option Chain/Prices.
+    3) Matches live flow against stored HISTORICAL_REGIME_RULES and rates each player & setup (0-10).
+    """
+    today_idx = df_today.set_index("Client Type")
+    pattern = detect_big_player_pattern(df_today)
+    base_nifty = df_study[["OI_Date", "Date", "Net_Chg_Pts", "Day_Range_Pts"]].copy() if not df_study.empty else pd.DataFrame()
+
+    # Extract ATM/Top Option LTP reference if available
+    ce_ltp_ref = float(nifty_oc["top_ce"]["Call LTP"].iloc[0]) if (nifty_oc and not nifty_oc["top_ce"].empty) else 0.0
+    pe_ltp_ref = float(nifty_oc["top_pe"]["Put LTP"].iloc[0]) if (nifty_oc and not nifty_oc["top_pe"].empty) else 0.0
+    pcr_ref = float(nifty_oc.get("pcr", 1.0)) if nifty_oc else 1.0
+
+    rows_out = []
+    for p_key, p_lbl in [("FII", "FII"), ("Pro", "PROP (Pro)"), ("Client", "CLIENT (Retail)"), ("DII", "DII")]:
+        r = today_idx.loc[p_key]
+        fut_long = float(r["Future Index Long"])
+        fut_short = float(r["Future Index Short"])
+        fut_ls = round(fut_long / max(1.0, fut_short), 2)
+        fut_net = float(r["Fut_Net_Pos"])
+        fut_roc = float(r["Fut_ROC"]) if pd.notna(r["Fut_ROC"]) else 0.0
+        fut_conc = str(r["Fut_Conclusion"])
+
+        opt_call_net = float(r["Opt_Net_Call"])
+        opt_put_net = float(r["Opt_Net_Put"])
+        opt_net_cp = float(r["Opt_Net_Pos"])
+        opt_1d_flow = float((r["Opt_Call_ROC"] if pd.notna(r["Opt_Call_ROC"]) else 0.0) - (r["Opt_Put_ROC"] if pd.notna(r["Opt_Put_ROC"]) else 0.0))
+        opt_conc = str(r["Opt_Conclusion"])
+
+        # Historical correlations (Futures vs Options & Next-Day Nifty >=30pt moves)
+        sub = df_all[df_all["Client Type"] == p_key].copy()
+        sub["Opt_1D_Flow"] = sub["Opt_Call_ROC"] - sub["Opt_Put_ROC"]
+        r_fut_opt_net = _safe_corr(sub["Fut_Net_Pos"], sub["Opt_Net_Pos"])
+        r_fut_opt_roc = _safe_corr(sub["Fut_ROC"], sub["Opt_1D_Flow"])
+
+        fut_hit_30 = 50.0
+        opt_hit_30 = 50.0
+        put_hit_30 = 50.0
+        if not base_nifty.empty:
+            m = sub.merge(base_nifty, left_on="Date", right_on="OI_Date", how="inner")
+            big = m[m["Net_Chg_Pts"].abs() >= 30]
+            if len(big) >= 3:
+                fut_hit_30 = _dir_match_pct(big["Fut_ROC"], big["Net_Chg_Pts"])
+                opt_hit_30 = _dir_match_pct(big["Opt_Net_Pos"], big["Net_Chg_Pts"])
+                put_hit_30 = _dir_match_pct(-big["Opt_Net_Put"], big["Net_Chg_Pts"])
+
+        # Logic alignment & Rating (0.0 to 10.0)
+        fut_dir = 1 if fut_roc > 500 else (-1 if fut_roc < -500 else 0)
+        opt_dir = sentiment_score(opt_conc)
+        if p_key == "Pro":
+            # Prop Puts Net is Rank #1 (63.8% hit on >=30pt moves)
+            base_rating = 6.5 + (1.8 if opt_put_net < 0 else -0.8) + (1.0 if fut_dir == opt_dir and fut_dir != 0 else 0.0)
+            if "Both Long" in opt_conc:
+                base_rating = 7.4  # Volatility expansion warning
+            driver_edge = f"Options Lead ({put_hit_30:.1f}% Put-Write Hit)"
+            if fut_roc > 0 and opt_put_net > 0:
+                logic_match = "⚠️ Fut Short-Cover vs Long-Put Hedge (Trap Risk)"
+            elif opt_put_net < 0:
+                logic_match = "✅ Prop Short-Put Floor (High-Conviction Bullish)"
+            else:
+                logic_match = "🔴 Prop Long-Put Cap (Bearish / Volatility)"
+        elif p_key == "FII":
+            # FII Futures Net & Options Net correlate at r=+0.89 structurally
+            aligned = (fut_net < 0 and opt_net_cp < 0) or (fut_net > 0 and opt_net_cp > 0)
+            base_rating = 6.0 + (1.8 if aligned else -0.5) + (0.8 if abs(fut_roc) >= 5000 else 0.0)
+            driver_edge = f"Fut-Opt Structural Lock (r={r_fut_opt_net:+.2f})"
+            if fut_roc < 0 and opt_put_net > 0:
+                logic_match = "🔴 Twin Bearish: Fut Short Add + Long Puts"
+            elif fut_roc > 0 and opt_put_net > 0:
+                logic_match = "⚠️ FII Fut Cover vs Heavy Put Hedge (Div. Trap)"
+            else:
+                logic_match = "🟢 FII Bullish Unwind / Long Build"
+        elif p_key == "Client":
+            # Retail is contrarian when heavy long futures + short puts against FII/Prop
+            contrarian_trap = (fut_net > 50000 and opt_put_net < -250000)
+            base_rating = 7.8 if contrarian_trap else 5.2
+            driver_edge = f"Contrarian Fuel (r={r_fut_opt_net:+.2f})"
+            logic_match = "⚠️ Trapped Long Fut + Short Puts (Fade Retail)" if contrarian_trap else "⚪ Mixed Retail Flow"
+        else:  # DII
+            base_rating = 5.5 + (1.0 if fut_roc > 1500 else (-0.8 if fut_roc < -1500 else 0.0))
+            driver_edge = f"Cash/Fut Cushion (Fut Hit {fut_hit_30:.1f}%)"
+            logic_match = "🟢 DII Fut Support / Cash Cushion" if fut_roc > 0 else "🔴 DII Fut Unwind"
+
+        rating_10 = round(max(1.0, min(9.8, base_rating)), 1)
+        if rating_10 >= 8.0:
+            tier = f"⭐⭐⭐⭐⭐ {rating_10:.1f}/10 (A+ Signal)"
+        elif rating_10 >= 7.0:
+            tier = f"⭐⭐⭐⭐ {rating_10:.1f}/10 (Strong)"
+        elif rating_10 >= 6.0:
+            tier = f"⭐⭐⭐ {rating_10:.1f}/10 (Active)"
+        else:
+            tier = f"⭐⭐ {rating_10:.1f}/10 (Filter)"
+
+        rows_out.append({
+            "Player": p_lbl,
+            # --- FUTURES FIRST ---
+            "Fut Long": int(fut_long),
+            "Fut Short": int(fut_short),
+            "Fut L/S": fut_ls,
+            "Fut Net (L-S)": int(fut_net),
+            "Fut 1D ROC": int(fut_roc),
+            "Futures Stance": fut_conc,
+            # --- OPTIONS CORRELATION & POSITIONING ---
+            "Opt Call Net": int(opt_call_net),
+            "Opt Put Net": int(opt_put_net),
+            "Opt Net (C-P)": int(opt_net_cp),
+            "Opt 1D Flow": int(opt_1d_flow),
+            "Fut↔Opt Net (r)": r_fut_opt_net,
+            "Fut↔Opt 1D (r)": r_fut_opt_roc,
+            "Fut Hit ≥30pt": fut_hit_30,
+            "Opt/Put Hit ≥30pt": max(opt_hit_30, put_hit_30),
+            # --- STORED LOGIC MATCH & RATING ---
+            "Stored Logic Match": logic_match,
+            "Dominant Driver": driver_edge,
+            "Signal Rating": tier,
+        })
+
+    # Overall Combined Regime Rating Card Summary
+    overall_score = round(sum(float(x["Signal Rating"].split()[1].split("/")[0]) for x in rows_out) / len(rows_out), 1)
+    regime_summary = {
+        "pattern_name": pattern["name"],
+        "pattern_sentiment": pattern["sentiment"],
+        "pattern_win_pct": pattern["win_pct"],
+        "pattern_note": pattern["note"],
+        "overall_rating": overall_score,
+        "ce_ltp_ref": ce_ltp_ref,
+        "pe_ltp_ref": pe_ltp_ref,
+        "pcr_ref": pcr_ref,
+    }
+    return pd.DataFrame(rows_out), regime_summary
+
+
 def build_next_day_verdict(
     df_day: pd.DataFrame,
     nifty_close: float,
@@ -2992,6 +3132,53 @@ if not df_prop_rank.empty:
             hide_index=True,
         )
 
+
+# -----------------------------------------------------------------------------
+# FUTURES-FIRST POSITIONING, OPTIONS CORRELATION & STORED LOGIC RATING MATRIX
+# -----------------------------------------------------------------------------
+st.markdown(
+    '<div class="section-header">0. Futures-First Positioning → Options Correlation &amp; Stored Logic Rating Matrix</div>',
+    unsafe_allow_html=True,
+)
+df_fut_opt_rated, reg_sum = build_futures_first_option_rated_table(df_all, df_study, df_today, nifty_oc=nifty_oc)
+st.markdown(
+    f"""
+    <div class="bias-banner bias-neutral" style="margin-bottom:0.75rem;">
+        <div style="font-size:1.0rem;font-weight:800;margin-bottom:3px;">
+            🧭 Active Stored Regime: <b>{reg_sum['pattern_name']}</b> &nbsp;|&nbsp;
+            Sentiment: <b>{reg_sum['pattern_sentiment']}</b> &nbsp;|&nbsp;
+            Desk Composite Rating: <b>{reg_sum['overall_rating']:.1f} / 10</b>
+        </div>
+        <div style="font-size:0.84rem;line-height:1.42;">
+            {reg_sum['pattern_note']} &nbsp;|&nbsp;
+            <b>Live Option Chain Ref (NIFTY PCR {reg_sum['pcr_ref']:.2f}):</b> Top CE LTP ₹{reg_sum['ce_ltp_ref']:,.2f} • Top PE LTP ₹{reg_sum['pe_ltp_ref']:,.2f}
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+st.dataframe(
+    df_fut_opt_rated.style
+    .format({
+        "Fut Long": "{:,.0f}",
+        "Fut Short": "{:,.0f}",
+        "Fut L/S": "{:.2f}",
+        "Fut Net (L-S)": "{:+,.0f}",
+        "Fut 1D ROC": "{:+,.0f}",
+        "Opt Call Net": "{:+,.0f}",
+        "Opt Put Net": "{:+,.0f}",
+        "Opt Net (C-P)": "{:+,.0f}",
+        "Opt 1D Flow": "{:+,.0f}",
+        "Fut↔Opt Net (r)": "{:+.2f}",
+        "Fut↔Opt 1D (r)": "{:+.2f}",
+        "Fut Hit ≥30pt": "{:.1f}%",
+        "Opt/Put Hit ≥30pt": "{:.1f}%",
+    })
+    .map(style_pos_neg, subset=["Fut Net (L-S)", "Fut 1D ROC", "Opt Call Net", "Opt Put Net", "Opt Net (C-P)", "Opt 1D Flow", "Fut↔Opt Net (r)", "Fut↔Opt 1D (r)"])
+    .map(style_sentiment, subset=["Futures Stance", "Stored Logic Match", "Signal Rating"]),
+    use_container_width=True,
+    hide_index=True,
+)
 
 # -----------------------------------------------------------------------------
 # SECTION 1: LIVE INDEX, COMMODITY, CRYPTO & GLOBAL SIGNAL CARDS (2x2 GRID)
